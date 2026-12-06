@@ -21,7 +21,7 @@ void wake(LinuxDisplayStorage & storage) noexcept;
 std::error_code window_create(
     LinuxDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host,
     std::uint32_t slot_index, WindowId id, const WindowOptions & options,
-    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept;
+    win::platform::XcbWindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept;
 void window_destroy(LinuxDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host) noexcept;
 std::error_code window_show(LinuxDisplayStorage & display, PlatformWindowStorage & win) noexcept;
 std::error_code window_hide(LinuxDisplayStorage & display, PlatformWindowStorage & win) noexcept;

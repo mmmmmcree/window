@@ -886,7 +886,7 @@ void wake(LinuxDisplayStorage & storage) noexcept
 std::error_code window_create(
     LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost host,
     std::uint32_t slot_index, WindowId id, const WindowOptions & options,
-    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
+    win::platform::XcbWindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & d = as_disp(display);
     if (not d.m_connection or not d.m_screen) { return make_error_code(errc::platform_init_failed); }

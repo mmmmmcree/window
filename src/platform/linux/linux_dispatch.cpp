@@ -180,8 +180,18 @@ std::error_code window_create(
 {
     auto & slot = as_linux_display(display);
     switch (slot.m_backend_kind) {
-        case BackendKind::eWayland: { return linux_wayland::window_create(slot, win, host, slot_index, id, options, out_handle, out_initial_state); }
-        case BackendKind::eXcb: { return linux_xcb::window_create(slot, win, host, slot_index, id, options, out_handle, out_initial_state); }
+        case BackendKind::eWayland: {
+            win::platform::WaylandWindowHandle handle {};
+            const auto ec = linux_wayland::window_create(slot, win, host, slot_index, id, options, handle, out_initial_state);
+            if (not ec) { out_handle = handle; }
+            return ec;
+        }
+        case BackendKind::eXcb: {
+            win::platform::XcbWindowHandle handle {};
+            const auto ec = linux_xcb::window_create(slot, win, host, slot_index, id, options, handle, out_initial_state);
+            if (not ec) { out_handle = handle; }
+            return ec;
+        }
         default: { return make_error_code(errc::platform_not_supported); }
     }
 }
