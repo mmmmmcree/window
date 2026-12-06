@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <format>
 #include <iostream>
 #include <memory_resource>
 #include <ranges>
@@ -61,21 +62,20 @@ int main(int argc, char ** argv)
     options.setMemoryResource(pool);
 
     auto display_exp = lwin::Display::create(std::move(options));
-    if (not display_exp) { std::cerr << "Display::create failed: " << display_exp.error().message() << '\n'; return 1; }
+    if (not display_exp) { std::cerr << std::format("Display::create failed: {}\n", display_exp.error().message()); return 1; }
     auto display = std::move(*display_exp);
 
     auto win_info = lwin::WindowCreateInfo {"lcf::win sandbox - F11全屏 / L锁定 / H隐藏 / C限制 / N正常 / Esc退出"};
     win_info.setSizeRatio(0.5f, 0.5f);
     if (smoke_mode) { win_info.addFlags(lwin::WindowFlags::eHidden); }
     auto window_exp = display.createWindow(win_info);
-    if (not window_exp) { std::cerr << "Display::createWindow failed: " << window_exp.error().message() << '\n'; return 1; }
+    if (not window_exp) { std::cerr << std::format("Display::createWindow failed: {}\n", window_exp.error().message()); return 1; }
     auto window = std::move(*window_exp);
 
     const auto snap = window.getStateSnapshot();
-    std::cout << "Created window id=" << window.getId().m_value
-              << " pixel=" << snap.m_pixel_size.m_width << "x" << snap.m_pixel_size.m_height
-              << " logical=" << snap.m_logical_size.m_width << "x" << snap.m_logical_size.m_height
-              << " scale=" << snap.m_scale.m_x << '\n';
+    std::cout << std::format("Created window id={} pixel={}x{} logical={}x{} scale={}\n",
+        window.getId().m_value, snap.m_pixel_size.m_width, snap.m_pixel_size.m_height,
+        snap.m_logical_size.m_width, snap.m_logical_size.m_height, snap.m_scale.m_x);
     if (smoke_mode) { (void)display.pumpEvents(); std::cout << "Smoke test succeeded.\n"; return 0; }
 
     std::atomic<bool> running {true};
@@ -90,14 +90,14 @@ int main(int argc, char ** argv)
                 running.store(false, std::memory_order_release);
                 display.wake();
             } else if constexpr (std::is_same_v<T, lwin::ResizeEvent>) {
-                std::cout << "[Resize] pixel=" << payload.m_pixel_size.m_width << "x" << payload.m_pixel_size.m_height << " epoch=" << payload.m_epoch << '\n';
+                std::cout << std::format("[Resize] pixel={}x{} epoch={}\n", payload.m_pixel_size.m_width, payload.m_pixel_size.m_height, payload.m_epoch);
             } else if constexpr (std::is_same_v<T, lwin::DpiChangedEvent>) {
-                std::cout << "[DpiChanged] scale=" << payload.m_scale.m_x << '\n';
+                std::cout << std::format("[DpiChanged] scale={}\n", payload.m_scale.m_x);
             } else if constexpr (std::is_same_v<T, lwin::FocusEvent>) {
-                std::cout << "[Focus] focused=" << (payload.m_focused ? "true" : "false") << '\n';
+                std::cout << std::format("[Focus] focused={}\n", payload.m_focused);
             } else if constexpr (std::is_same_v<T, lwin::KeyEvent>) {
                 if (not payload.m_pressed or payload.m_repeat) { return; }
-                std::cout << "[KeyDown] key=" << static_cast<int>(payload.m_key) << " scancode=0x" << std::hex << payload.m_native_scancode << std::dec << '\n';
+                std::cout << std::format("[KeyDown] key={} scancode={:#x}\n", std::to_underlying(payload.m_key), payload.m_native_scancode);
                 switch (payload.m_key) {
                     case lwin::KeyCode::eEscape: { running.store(false, std::memory_order_release); display.wake(); } break;
                     case lwin::KeyCode::eF11: { toggle_fullscreen_req.store(true, std::memory_order_release); display.wake(); } break;
@@ -108,13 +108,13 @@ int main(int argc, char ** argv)
                     default: break;
                 }
             } else if constexpr (std::is_same_v<T, lwin::MouseMoveEvent>) {
-                if (payload.m_is_relative) { std::cout << "[RawMouse] dx=" << payload.m_delta_x << " dy=" << payload.m_delta_y << '\n'; }
+                if (payload.m_is_relative) { std::cout << std::format("[RawMouse] dx={} dy={}\n", payload.m_delta_x, payload.m_delta_y); }
             } else if constexpr (std::is_same_v<T, lwin::MouseButtonEvent>) {
-                std::cout << "[MouseButton] btn=" << static_cast<int>(payload.m_button) << (payload.m_pressed ? " DOWN" : " UP") << " (" << payload.m_x << ", " << payload.m_y << ")\n";
+                std::cout << std::format("[MouseButton] btn={} {} ({}, {})\n", std::to_underlying(payload.m_button), payload.m_pressed ? "DOWN" : "UP", payload.m_x, payload.m_y);
             } else if constexpr (std::is_same_v<T, lwin::MouseScrollEvent>) {
-                std::cout << "[Scroll] dx=" << payload.m_delta_x << " dy=" << payload.m_delta_y << '\n';
+                std::cout << std::format("[Scroll] dx={} dy={}\n", payload.m_delta_x, payload.m_delta_y);
             } else if constexpr (std::is_same_v<T, lwin::CursorModeChangedEvent>) {
-                std::cout << "[CursorMode] " << cursor_mode_name(payload.m_mode) << '\n';
+                std::cout << std::format("[CursorMode] {}\n", cursor_mode_name(payload.m_mode));
             }
         });
     };
@@ -141,6 +141,6 @@ int main(int argc, char ** argv)
 
     consumer_wake.wake();
     consumer_thread.join();
-    std::cout << "Live resize callbacks observed: " << resize_monitor.m_live_events.load() << '\n';
+    std::cout << std::format("Live resize callbacks observed: {}\n", resize_monitor.m_live_events.load());
     return 0;
 }

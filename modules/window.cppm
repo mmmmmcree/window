@@ -68,6 +68,7 @@ using lcf::win::WindowStateSnapshot;
 // Concepts & type-erased non-owning refs
 using lcf::win::wakeable_c;
 using lcf::win::live_resize_observer_c;
+using lcf::win::event_source_c;
 using lcf::win::AnyWakeableRef;
 using lcf::win::AnyLiveResizeObserverRef;
 

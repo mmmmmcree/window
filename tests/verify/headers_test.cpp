@@ -82,6 +82,7 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
 {
     EXPECT_EQ(lwin::version(), 1);
     static_assert(lwin::wakeable_c<lwin::Display>);
+    static_assert(lwin::event_source_c<lwin::Display>);
     static_assert(lwin::wakeable_c<CountingWakeable>);
     static_assert(lwin::live_resize_observer_c<CountingLiveResizeObserver>);
     static_assert(std::is_trivially_copyable_v<lwin::Event>);

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <window/AnyWakeableRef.h>
 #include <window/WindowEvent.h>
 #include <window/config/macros.h>
 #include <window/core/Window.h>
@@ -9,71 +8,23 @@
 #include <window/declarations/structs.h>
 #include <window/export.h>
 #include <window/options.h>
+#include <window/utils/AnyLiveResizeObserverRef.h>
+#include <window/utils/AnyWakeableRef.h>
+#include <window/utils/EventDrainView.h>
 
 #include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <iterator>
-#include <limits>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <system_error>
 #include <type_traits>
 
 LCF_WINDOW_EXPORT
 namespace lcf::win {
-
-class Display;
-
-class EventDrainView : public std::ranges::view_interface<EventDrainView>
-{
-    class Iterator
-    {
-    public:
-        using iterator_concept = std::input_iterator_tag;
-        using value_type = Event;
-        using difference_type = std::ptrdiff_t;
-    public:
-        ~Iterator() noexcept = default;
-        Iterator() noexcept = default;
-        Iterator(Display & display, std::size_t remaining) noexcept :
-            m_display_p(std::addressof(display)), m_remaining(remaining) {}
-        Iterator(const Iterator &) = delete;
-        Iterator(Iterator &&) noexcept = default;
-        Iterator & operator=(const Iterator &) = delete;
-        Iterator & operator=(Iterator &&) noexcept = default;
-    public:
-        const Event & operator*() const noexcept { return *m_current; }
-        const Event * operator->() const noexcept { return std::addressof(*m_current); }
-        inline Iterator & operator++() noexcept;
-        void operator++(int) noexcept { ++(*this); }
-        bool operator==(std::default_sentinel_t) const noexcept { return not m_current.has_value(); }
-    private:
-        Display * m_display_p = nullptr;
-        std::size_t m_remaining = 0;
-        std::optional<Event> m_current {};
-    };
-public:
-    ~EventDrainView() noexcept = default;
-    EventDrainView() noexcept = default;
-    explicit EventDrainView(Display & display, std::size_t max_count = std::numeric_limits<std::size_t>::max()) noexcept :
-        m_display_p(std::addressof(display)), m_max_count(max_count) {}
-    EventDrainView(const EventDrainView &) noexcept = default;
-    EventDrainView(EventDrainView &&) noexcept = default;
-    EventDrainView & operator=(const EventDrainView &) noexcept = default;
-    EventDrainView & operator=(EventDrainView &&) noexcept = default;
-public:
-    inline bool empty() const noexcept;
-    inline Iterator begin() const noexcept;
-    std::default_sentinel_t end() const noexcept { return {}; }
-private:
-    Display * m_display_p = nullptr;
-    std::size_t m_max_count = 0;
-};
 
 // Zero-thread cooperative OS event pump.
 // Owner-thread affinity: macOS AppKit requires Thread 0; Win32/Linux allow any fixed thread.
@@ -128,26 +79,5 @@ private:
 private:
     std::shared_ptr<details::DisplayImpl> m_impl_sp {};
 };
-
-inline EventDrainView::Iterator & EventDrainView::Iterator::operator++() noexcept
-{
-    if (not m_display_p or m_remaining == 0u) { m_current.reset(); return *this; }
-    --m_remaining;
-    m_current = m_display_p->tryPopEvent();
-    return *this;
-}
-
-inline bool EventDrainView::empty() const noexcept
-{
-    return not m_display_p or m_max_count == 0u or not m_display_p->hasPendingEvents();
-}
-
-inline EventDrainView::Iterator EventDrainView::begin() const noexcept
-{
-    if (not m_display_p or m_max_count == 0u) { return Iterator {}; }
-    Iterator it {*m_display_p, m_max_count};
-    ++it;
-    return it;
-}
 
 } // namespace lcf::win

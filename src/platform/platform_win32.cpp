@@ -52,7 +52,7 @@ struct Win32DisplayData;
 struct Win32WindowData
 {
     Win32DisplayData * m_display_p = nullptr;
-    PlatformHost * m_host_p = nullptr;
+    DisplayHost m_host {};
     HWND m_hwnd = nullptr;
     WindowId m_id {};
     std::uint32_t m_slot_index = 0;
@@ -85,7 +85,7 @@ struct Win32WindowData
 
 struct Win32DisplayData
 {
-    PlatformHost * m_host_p = nullptr;
+    DisplayHost m_host {};
     HINSTANCE m_hinstance = nullptr;
     HMODULE m_shcore_dll = nullptr;
     ATOM m_class_atom = 0;
@@ -328,14 +328,14 @@ DisplayInfo build_display_info(const Win32DisplayData & display, HMONITOR monito
 
 void publish_state(Win32WindowData & win) noexcept
 {
-    if (win.m_host_p) { win.m_host_p->storeWindowState(win.m_slot_index, win.m_state); }
+    if (win.m_host) { win.m_host.storeWindowState(win.m_slot_index, win.m_state); }
 }
 
 void emit_event(Win32WindowData & win, EventPayload payload) noexcept
 {
-    if (win.m_suppress_events or not win.m_host_p) { return; }
-    const auto ts = win.m_host_p->capturesTimestamps() ? clock_t::now() : clock_t::time_point {};
-    win.m_host_p->pushEvent(Event {.m_window_id = win.m_id, .m_timestamp = ts, .m_payload = payload});
+    if (win.m_suppress_events or not win.m_host) { return; }
+    const auto ts = win.m_host.capturesTimestamps() ? clock_t::now() : clock_t::time_point {};
+    win.m_host.pushEvent(Event {.m_window_id = win.m_id, .m_timestamp = ts, .m_payload = payload});
 }
 
 void refresh_client_geometry(Win32WindowData & win) noexcept
@@ -519,7 +519,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             if (size_changed) {
                 const ResizeEvent ev {.m_pixel_size = win.m_state.m_pixel_size, .m_logical_size = win.m_state.m_logical_size, .m_epoch = win.m_state.m_resize_epoch};
                 emit_event(win, ev);
-                if (not win.m_suppress_events and win.m_host_p) { win.m_host_p->notifyLiveResize(win.m_id, ev); }
+                if (not win.m_suppress_events and win.m_host) { win.m_host.notifyLiveResize(win.m_id, ev); }
                 if (win.m_clip_active) { sync_cursor_capture(win); }
             }
         } return 0;
@@ -713,10 +713,10 @@ BOOL CALLBACK monitor_list_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) no
 
 BackendKind backend_kind() noexcept { return BackendKind::eWin32; }
 
-std::error_code display_init(PlatformDisplayStorage & storage, PlatformHost & host) noexcept
+std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host) noexcept
 {
     auto * disp = std::construct_at(reinterpret_cast<Win32DisplayData *>(storage.m_bytes));
-    disp->m_host_p = &host;
+    disp->m_host = host;
     disp->m_hinstance = GetModuleHandleW(nullptr);
     disp->m_owner_tid = GetCurrentThreadId();
     disp->m_shcore_dll = LoadLibraryW(L"shcore.dll");
@@ -758,7 +758,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, PlatformHost & ho
     return {};
 }
 
-void display_shutdown(PlatformDisplayStorage & storage, PlatformHost &) noexcept
+void display_shutdown(PlatformDisplayStorage & storage, DisplayHost) noexcept
 {
     auto & disp = display_of(storage);
     if (HWND wake_hwnd = disp.m_wake_hwnd.exchange(nullptr, std::memory_order_acq_rel)) { DestroyWindow(wake_hwnd); }
@@ -799,7 +799,7 @@ std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, st
     return out.first(ctx.m_written);
 }
 
-StepReport drive_one(PlatformDisplayStorage & storage, PlatformHost & host) noexcept
+StepReport drive_one(PlatformDisplayStorage & storage, DisplayHost host) noexcept
 {
     auto & disp = display_of(storage);
     MSG msg {};
@@ -811,7 +811,7 @@ StepReport drive_one(PlatformDisplayStorage & storage, PlatformHost & host) noex
     return StepReport::make_from_succeeded(1u);
 }
 
-StepReport pump_events(PlatformDisplayStorage & storage, PlatformHost & host, std::size_t max_count) noexcept
+StepReport pump_events(PlatformDisplayStorage & storage, DisplayHost host, std::size_t max_count) noexcept
 {
     const HWND wake_hwnd = display_of(storage).m_wake_hwnd.load(std::memory_order_relaxed);
     std::uint64_t processed = 0;
@@ -834,7 +834,7 @@ bool has_pending_os_events(const PlatformDisplayStorage &) noexcept
     return PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE) != FALSE;
 }
 
-std::error_code wait_until(PlatformDisplayStorage & storage, PlatformHost & host, clock_t::time_point deadline) noexcept
+std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
 {
     auto & disp = display_of(storage);
     if (host.consumeWakeFlag() or has_pending_os_events(storage)) { return {}; }
@@ -874,14 +874,14 @@ void wake(PlatformDisplayStorage & storage) noexcept
 }
 
 std::error_code window_create(
-    PlatformDisplayStorage & display_storage, PlatformWindowStorage & win_storage, PlatformHost & host,
+    PlatformDisplayStorage & display_storage, PlatformWindowStorage & win_storage, DisplayHost host,
     std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
     WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & disp = display_of(display_storage);
     auto * win = std::construct_at(reinterpret_cast<Win32WindowData *>(win_storage.m_bytes));
     win->m_display_p = &disp;
-    win->m_host_p = &host;
+    win->m_host = host;
     win->m_id = id;
     win->m_slot_index = slot_index;
     win->m_resizable = has_flags(info.getFlags(), WindowFlags::eResizable);
@@ -957,7 +957,7 @@ std::error_code window_create(
     return {};
 }
 
-void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, PlatformHost &) noexcept
+void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, DisplayHost) noexcept
 {
     auto & win = window_of(win_storage);
     win.m_suppress_events = true;

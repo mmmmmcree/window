@@ -1,6 +1,5 @@
 #pragma once
 
-#include <window/AnyWakeableRef.h>
 #include <window/WindowEvent.h>
 #include <window/config/defaults.h>
 #include <window/config/macros.h>
@@ -8,6 +7,8 @@
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 #include <window/export.h>
+#include <window/utils/AnyLiveResizeObserverRef.h>
+#include <window/utils/AnyWakeableRef.h>
 
 #include <concepts>
 #include <cstddef>
