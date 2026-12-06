@@ -15,17 +15,16 @@
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-class Display;
-
 namespace details {
 struct DisplayImpl;
+class DisplayCore;
 } // namespace details
 
 // Graphics API surfaces/swapchains created from getNativeHandle() must be destroyed before Window/Display.
 // Mutators require the owning Display thread (errc::wrong_thread otherwise); queries are thread-safe.
 class Window
 {
-    friend class Display;
+    friend class details::DisplayCore;
 public:
     LCF_WINDOW_API ~Window() noexcept;
     Window() noexcept = default;

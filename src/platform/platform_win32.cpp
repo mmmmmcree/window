@@ -334,8 +334,7 @@ void publish_state(Win32WindowData & win) noexcept
 void emit_event(Win32WindowData & win, EventPayload payload) noexcept
 {
     if (win.m_suppress_events or not win.m_host) { return; }
-    const auto ts = win.m_host.capturesTimestamps() ? clock_t::now() : clock_t::time_point {};
-    win.m_host.pushEvent(Event {.m_window_id = win.m_id, .m_timestamp = ts, .m_payload = payload});
+    win.m_host.pushEvent(Event {.m_window_id = win.m_id, .m_payload = payload});
 }
 
 void refresh_client_geometry(Win32WindowData & win) noexcept

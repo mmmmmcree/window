@@ -14,7 +14,6 @@ using lcf::win::config::k_default_event_queue_capacity;
 using lcf::win::config::k_default_overflow_policy;
 using lcf::win::config::k_default_coalesce_mouse_moves;
 using lcf::win::config::k_default_coalesce_resizes;
-using lcf::win::config::k_default_capture_timestamps;
 using lcf::win::config::k_default_window_logical_size;
 using lcf::win::config::k_default_window_flags;
 using lcf::win::config::k_default_cursor_mode;
@@ -67,6 +66,7 @@ using lcf::win::DisplayInfo;
 using lcf::win::WindowStateSnapshot;
 
 // Concepts & type-erased non-owning refs
+using lcf::win::event_type_c;
 using lcf::win::wakeable_c;
 using lcf::win::live_resize_observer_c;
 using lcf::win::event_source_c;
@@ -119,12 +119,15 @@ using lcf::win::PointerLeaveEvent;
 using lcf::win::CursorModeChangedEvent;
 using lcf::win::EventPayload;
 using lcf::win::Event;
+using lcf::win::TimedEvent;
 
 // Options & primary types
 using lcf::win::DisplayOptions;
 using lcf::win::WindowCreateInfo;
 using lcf::win::EventDrainView;
 using lcf::win::Window;
+using lcf::win::BasicDisplay;
 using lcf::win::Display;
+using lcf::win::TimedDisplay;
 
 } // namespace lcf::win

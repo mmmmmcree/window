@@ -44,7 +44,6 @@ public:
     std::size_t getMaxWindowCount() const noexcept;
     bool consumeWakeFlag() const noexcept;
     bool isWakeFlagSet() const noexcept;
-    bool capturesTimestamps() const noexcept;
 private:
     details::DisplayImpl * m_impl_p = nullptr;
 };

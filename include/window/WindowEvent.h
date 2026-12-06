@@ -184,10 +184,7 @@ using EventPayload = std::variant<
 
 struct Event
 {
-    using clock_t = std::chrono::steady_clock;
-
     constexpr WindowId getWindowId() const noexcept { return m_window_id; }
-    constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
     constexpr const EventPayload & getPayload() const noexcept { return m_payload; }
     template <typename Payload>
     constexpr bool is() const noexcept { return std::holds_alternative<Payload>(m_payload); }
@@ -197,8 +194,26 @@ struct Event
     constexpr decltype(auto) visit(Visitor && visitor) const { return std::visit(std::forward<Visitor>(visitor), m_payload); }
 
     WindowId m_window_id = WindowId::eInvalid;
-    clock_t::time_point m_timestamp {};
     EventPayload m_payload {};
+};
+
+struct TimedEvent
+{
+    using clock_t = std::chrono::steady_clock;
+
+    constexpr const Event & getEvent() const noexcept { return m_event; }
+    constexpr WindowId getWindowId() const noexcept { return m_event.getWindowId(); }
+    constexpr const EventPayload & getPayload() const noexcept { return m_event.getPayload(); }
+    constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
+    template <typename Payload>
+    constexpr bool is() const noexcept { return m_event.is<Payload>(); }
+    template <typename Payload>
+    constexpr const Payload * getIf() const noexcept { return m_event.getIf<Payload>(); }
+    template <typename Visitor>
+    constexpr decltype(auto) visit(Visitor && visitor) const { return m_event.visit(std::forward<Visitor>(visitor)); }
+
+    Event m_event {};
+    clock_t::time_point m_timestamp {};
 };
 
 } // namespace lcf::win

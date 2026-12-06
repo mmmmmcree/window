@@ -83,10 +83,15 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
 {
     EXPECT_EQ(lwin::version(), 1);
     static_assert(lwin::wakeable_c<lwin::Display>);
+    static_assert(lwin::wakeable_c<lwin::TimedDisplay>);
+    static_assert(lwin::event_type_c<lwin::Event>);
+    static_assert(lwin::event_type_c<lwin::TimedEvent>);
     static_assert(lwin::event_source_c<lwin::Display>);
+    static_assert(lwin::event_source_c<lwin::TimedDisplay, lwin::TimedEvent>);
     static_assert(lwin::wakeable_c<CountingWakeable>);
     static_assert(lwin::live_resize_observer_c<CountingLiveResizeObserver>);
     static_assert(std::is_trivially_copyable_v<lwin::Event>);
+    static_assert(std::is_trivially_copyable_v<lwin::TimedEvent>);
     static_assert(std::is_trivially_copyable_v<lwin::WindowStateSnapshot>);
     static_assert(std::is_aggregate_v<lwin::PixelSize>);
     static_assert(std::is_aggregate_v<lwin::LogicalSize>);
@@ -98,14 +103,19 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(std::is_aggregate_v<lwin::RawMouseDeltaEvent>);
     static_assert(std::is_aggregate_v<lwin::MouseButtonPressedEvent>);
     static_assert(std::is_aggregate_v<lwin::Event>);
+    static_assert(std::is_aggregate_v<lwin::TimedEvent>);
     static_assert(sizeof(lwin::KeyPressedEvent) == 8u);
     static_assert(sizeof(lwin::RawMouseDeltaEvent) == 12u);
     static_assert(sizeof(lwin::MouseButtonPressedEvent) == 12u);
+    static_assert(sizeof(lwin::Event) < sizeof(lwin::TimedEvent));
     static_assert(std::is_enum_v<lwin::WindowId>);
     static_assert(not lwin::is_valid(lwin::WindowId::eInvalid));
-    static_assert(stdr::input_range<lwin::EventDrainView>);
-    static_assert(stdr::view<lwin::EventDrainView>);
+    static_assert(stdr::input_range<lwin::EventDrainView<>>);
+    static_assert(stdr::view<lwin::EventDrainView<>>);
+    static_assert(stdr::input_range<lwin::EventDrainView<lwin::TimedEvent>>);
+    static_assert(stdr::view<lwin::EventDrainView<lwin::TimedEvent>>);
     static_assert(stdr::contiguous_range<decltype(std::declval<lwin::Display &>().drainEvents(std::declval<std::span<lwin::Event>>()))>);
+    static_assert(stdr::contiguous_range<decltype(std::declval<lwin::TimedDisplay &>().drainEvents(std::declval<std::span<lwin::TimedEvent>>()))>);
     static_assert(stdr::contiguous_range<decltype(std::declval<const lwin::Display &>().queryDisplays(std::declval<std::span<lwin::DisplayInfo>>()))>);
 
     constexpr auto flags = lwin::WindowFlags::eResizable | lwin::WindowFlags::eHidden;
@@ -113,9 +123,13 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(lwin::has_flags(flags, lwin::WindowFlags::eHidden));
     static_assert(not lwin::has_flags(flags, lwin::WindowFlags::eBorderless));
     static_assert(lwin::to_mouse_button_flag(lwin::MouseButton::eRight) == lwin::MouseButtonFlags::eRight);
-    static_assert(not lwin::DisplayOptions {}.capturesTimestamps());
     static_assert(lwin::DisplayOptions {}.getMaxWindows() == lwin::config::k_default_max_windows);
     static_assert(lwin::config::k_default_window_logical_size == lwin::LogicalSize {1280u, 720u});
+
+    const lwin::DisplayOptions opts {};
+    EXPECT_LT(opts.getStorageRequirements().getSizeInBytes(), opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes());
+    EXPECT_EQ(opts.getStorageRequirements().getSizeInBytes(), lwin::Display::get_storage_requirements(opts).getSizeInBytes());
+    EXPECT_EQ(opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes(), lwin::TimedDisplay::get_storage_requirements(opts).getSizeInBytes());
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -315,9 +329,13 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     CountingLiveResizeObserver live_resize {};
     lwin::DisplayOptions options;
     options.setMaxWindows(2).setEventQueueCapacity(64).setCoalesceMouseMoves(true).setCoalesceResizes(true)
-        .setCaptureTimestamps(true).setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
+        .setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
+    const auto timed_req = options.getStorageRequirements<lwin::TimedEvent>();
+    std::vector<std::byte> timed_storage(timed_req.getSizeInBytes() + timed_req.getAlignment());
+    std::pmr::monotonic_buffer_resource timed_pool {timed_storage.data(), timed_storage.size(), std::pmr::null_memory_resource()};
+    options.setMemoryResource(timed_pool);
 
-    auto disp_exp = lwin::Display::create(std::move(options));
+    auto disp_exp = lwin::TimedDisplay::create(std::move(options));
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
 
@@ -335,14 +353,14 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     EXPECT_EQ(live_resize.m_last_window_id.load(), win.getId());
     EXPECT_GT(wakeable.m_wakes.load(), 0);
 
-    std::array<lwin::Event, 64> drain_buf {};
+    std::array<lwin::TimedEvent, 64> drain_buf {};
     (void)disp.drainEvents(drain_buf);
     const int wakes_after_drain = wakeable.m_wakes.load();
 
     const auto make_key_lparam = [](std::uint16_t scancode, bool extended, bool repeat) -> LPARAM {
         std::uint64_t v = 1u | (static_cast<std::uint64_t>(scancode) << 16u);
         if (extended) { v |= (1ull << 24u); }
-        if (repeat)   { v |= (1ull << 30u); }
+        if (repeat) { v |= (1ull << 30u); }
         return static_cast<LPARAM>(v);
     };
 
@@ -367,9 +385,9 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     EXPECT_EQ(wakeable.m_wakes.load(), wakes_after_drain + 1);
     EXPECT_TRUE(win.isCloseRequested());
 
-    std::vector<lwin::Event> consumed;
+    std::vector<lwin::TimedEvent> consumed;
     std::thread consumer([&] {
-        std::array<lwin::Event, 64> local_buf {};
+        std::array<lwin::TimedEvent, 64> local_buf {};
         stdr::copy(disp.drainEvents(local_buf), std::back_inserter(consumed));
     });
     consumer.join();
@@ -379,9 +397,10 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     int mouse_move_count = 0;
     float move_last_x = 0.0f, move_last_y = 0.0f, move_accum_dx = 0.0f, move_accum_dy = 0.0f;
 
-    stdr::for_each(consumed, [&](const lwin::Event & ev) {
-        EXPECT_EQ(ev.getWindowId(), win.getId());
-        EXPECT_NE(ev.getTimestamp(), lwin::Event::clock_t::time_point {});
+    stdr::for_each(consumed, [&](const lwin::TimedEvent & ev) {
+        const auto & [base_ev, ts] = ev;
+        EXPECT_EQ(base_ev.getWindowId(), win.getId());
+        EXPECT_NE(ts, lwin::TimedEvent::clock_t::time_point {});
         if (const auto * k = ev.getIf<lwin::KeyPressedEvent>()) {
             if (k->getKey() == lwin::KeyCode::eW) { saw_w_down = true; }
             if (k->getKey() == lwin::KeyCode::eRightShift) { saw_rshift = true; }
@@ -443,8 +462,9 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
 
         std::vector<lwin::KeyCode> keys;
         for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return e.is<lwin::KeyPressedEvent>(); })) {
-            EXPECT_EQ(ev.getTimestamp(), lwin::Event::clock_t::time_point {}); // Timestamps disabled by default.
-            keys.push_back(ev.getIf<lwin::KeyPressedEvent>()->getKey());
+            const auto & [win_id, payload] = ev;
+            EXPECT_EQ(win_id, win.getId());
+            keys.push_back(std::get<lwin::KeyPressedEvent>(payload).getKey());
         }
         return keys;
     };

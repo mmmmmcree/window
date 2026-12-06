@@ -39,7 +39,6 @@ public:
     constexpr Self & setOverflowPolicy(OverflowPolicy policy) noexcept { m_overflow_policy = policy; return *this; }
     constexpr Self & setCoalesceMouseMoves(bool enabled) noexcept { m_coalesce_mouse_moves = enabled; return *this; }
     constexpr Self & setCoalesceResizes(bool enabled) noexcept { m_coalesce_resizes = enabled; return *this; }
-    constexpr Self & setCaptureTimestamps(bool enabled) noexcept { m_capture_timestamps = enabled; return *this; }
     Self & setWakeTarget(AnyWakeableRef wake_target) noexcept { m_wake_target = wake_target; return *this; }
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
@@ -51,23 +50,26 @@ public:
     Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
     Self & clearMemoryResource() noexcept { m_memory_resource_p = nullptr; return *this; }
 public:
-    LCF_WINDOW_API StorageRequirements getStorageRequirements() const noexcept;
+    template <event_type_c EventT = Event>
+    StorageRequirements getStorageRequirements() const noexcept
+    { return this->getStorageRequirementsImpl(std::type_identity<EventT> {}); }
     constexpr std::size_t getMaxWindows() const noexcept { return m_max_windows; }
     constexpr std::size_t getEventQueueCapacity() const noexcept { return m_event_queue_capacity; }
     constexpr OverflowPolicy getOverflowPolicy() const noexcept { return m_overflow_policy; }
     constexpr bool coalescesMouseMoves() const noexcept { return m_coalesce_mouse_moves; }
     constexpr bool coalescesResizes() const noexcept { return m_coalesce_resizes; }
-    constexpr bool capturesTimestamps() const noexcept { return m_capture_timestamps; }
     AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
     AnyLiveResizeObserverRef getLiveResizeObserver() const noexcept { return m_live_resize_observer; }
     std::pmr::memory_resource * getMemoryResource() const noexcept { return m_memory_resource_p; }
+private:
+    LCF_WINDOW_API StorageRequirements getStorageRequirementsImpl(std::type_identity<Event>) const noexcept;
+    LCF_WINDOW_API StorageRequirements getStorageRequirementsImpl(std::type_identity<TimedEvent>) const noexcept;
 private:
     std::size_t m_max_windows = config::k_default_max_windows;
     std::size_t m_event_queue_capacity = config::k_default_event_queue_capacity;
     OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
     bool m_coalesce_mouse_moves = config::k_default_coalesce_mouse_moves;
     bool m_coalesce_resizes = config::k_default_coalesce_resizes;
-    bool m_capture_timestamps = config::k_default_capture_timestamps;
     AnyWakeableRef m_wake_target {};
     AnyLiveResizeObserverRef m_live_resize_observer {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;
