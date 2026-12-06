@@ -1,39 +1,107 @@
 module;
 
-#include <algorithm>
-#include <chrono>
-#include <compare>
-#include <concepts>
-#include <cstddef>
-#include <cstdint>
-#include <expected>
-#include <memory>
-#include <memory_resource>
-#include <optional>
-#include <span>
-#include <string>
-#include <string_view>
-#include <system_error>
-#include <type_traits>
-#include <utility>
-#include <variant>
+#include <window/window.h>
 
 export module lcf.window;
 
-#undef LCF_WINDOW_EXPORT
-#define LCF_WINDOW_EXPORT export
+export namespace lcf::win {
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#if __has_warning("-Winclude-angled-in-module-purview")
-#pragma clang diagnostic ignored "-Winclude-angled-in-module-purview"
-#endif
-#endif
+using lcf::win::version;
 
-#include <window/window.h>
+// Error handling
+using lcf::win::errc;
+using lcf::win::error_category;
+using lcf::win::make_error_code;
 
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
+// Bitmask enum utilities
+using lcf::win::is_enum_flags_v;
+using lcf::win::enum_flags_c;
+using lcf::win::operator|;
+using lcf::win::operator&;
+using lcf::win::operator^;
+using lcf::win::operator~;
+using lcf::win::operator|=;
+using lcf::win::operator&=;
+using lcf::win::operator^=;
+using lcf::win::has_flags;
+using lcf::win::has_any_flag;
 
-#undef LCF_WINDOW_EXPORT
+// Enumerations
+using lcf::win::BackendKind;
+using lcf::win::WindowFlags;
+using lcf::win::WindowMode;
+using lcf::win::CursorMode;
+using lcf::win::StepStatus;
+using lcf::win::OverflowPolicy;
+using lcf::win::KeyCode;
+using lcf::win::KeyModFlags;
+using lcf::win::MouseButton;
+using lcf::win::MouseButtonFlags;
+using lcf::win::to_mouse_button_flag;
+using lcf::win::ScrollMode;
+
+// Core value structs
+using lcf::win::StorageRequirements;
+using lcf::win::operator+;
+using lcf::win::StepReport;
+using lcf::win::PixelSize;
+using lcf::win::LogicalSize;
+using lcf::win::Position;
+using lcf::win::ContentScale;
+using lcf::win::WindowId;
+using lcf::win::DisplayInfo;
+using lcf::win::WindowStateSnapshot;
+
+// Concepts & type-erased non-owning refs
+using lcf::win::wakeable_c;
+using lcf::win::live_resize_observer_c;
+using lcf::win::AnyWakeableRef;
+using lcf::win::AnyLiveResizeObserverRef;
+
+// Native WSI handles
+namespace win32 {
+using lcf::win::win32::WindowHandle;
+} // namespace win32
+
+namespace xcb {
+using lcf::win::xcb::WindowHandle;
+} // namespace xcb
+
+namespace xlib {
+using lcf::win::xlib::WindowHandle;
+} // namespace xlib
+
+namespace wayland {
+using lcf::win::wayland::WindowHandle;
+} // namespace wayland
+
+namespace metal {
+using lcf::win::metal::WindowHandle;
+} // namespace metal
+
+using lcf::win::WindowHandle;
+
+// Events
+using lcf::win::CloseRequestedEvent;
+using lcf::win::ResizeEvent;
+using lcf::win::MoveEvent;
+using lcf::win::DpiChangedEvent;
+using lcf::win::FocusEvent;
+using lcf::win::MinimizeEvent;
+using lcf::win::MaximizeEvent;
+using lcf::win::KeyEvent;
+using lcf::win::MouseMoveEvent;
+using lcf::win::MouseButtonEvent;
+using lcf::win::MouseScrollEvent;
+using lcf::win::MouseEnterLeaveEvent;
+using lcf::win::CursorModeChangedEvent;
+using lcf::win::EventPayload;
+using lcf::win::Event;
+
+// Options & primary types
+using lcf::win::DisplayOptions;
+using lcf::win::WindowCreateInfo;
+using lcf::win::Window;
+using lcf::win::Display;
+
+} // namespace lcf::win

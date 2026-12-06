@@ -415,7 +415,7 @@ TEST(Win32, SyntheticInputCoalescingResizeObserverAndCloseEvent)
     PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(40, 50));
     PostMessageW(hwnd, WM_LBUTTONUP,   0,          MAKELPARAM(40, 50));
     PostMessageW(hwnd, WM_MOUSEWHEEL,  MAKEWPARAM(0, WHEEL_DELTA), 0);
-    PostMessageW(hwnd, 0x020E /* WM_MOUSEHWHEEL */, MAKEWPARAM(0, -WHEEL_DELTA / 2), 0);
+    PostMessageW(hwnd, 0x020E /* WM_MOUSEHWHEEL */, MAKEWPARAM(0, static_cast<WORD>(static_cast<SHORT>(-WHEEL_DELTA / 2))), 0);
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
 
     const auto report = disp.pumpEvents();

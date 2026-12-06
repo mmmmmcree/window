@@ -55,7 +55,7 @@ struct Win32WindowData
     std::uint32_t m_slot_index = 0;
 
     WindowStateSnapshot m_state {};
-    WINDOWPLACEMENT m_saved_placement {.length = sizeof(WINDOWPLACEMENT)};
+    WINDOWPLACEMENT m_saved_placement {};
     DWORD m_saved_style = WS_OVERLAPPEDWINDOW;
     DWORD m_saved_ex_style = WS_EX_APPWINDOW;
     bool m_has_saved_placement = false;
@@ -544,7 +544,7 @@ void sync_cursor_capture(Win32WindowData & win) noexcept
         if (allow_lock and (win.m_state.m_cursor_mode == CursorMode::eHidden or win.m_state.m_cursor_mode == CursorMode::eLocked)) {
             SetCursor(nullptr);
         } else {
-            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
         }
     }
 }
@@ -1059,7 +1059,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, PlatformHost & ho
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
     wc.lpfnWndProc = &win32_wnd_proc;
     wc.hInstance = disp->m_hinstance;
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = nullptr; // Avoid GDI background flash on resize.
     wc.lpszClassName = disp->m_class_name;
 

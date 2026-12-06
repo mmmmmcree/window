@@ -3,6 +3,8 @@ if(WIN32)
     target_compile_definitions(${lib_target} PRIVATE
         NOMINMAX
         WIN32_LEAN_AND_MEAN
+        UNICODE
+        _UNICODE
     )
     target_link_libraries(${lib_target} PRIVATE
         user32
