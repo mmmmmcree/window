@@ -2,7 +2,7 @@
 
 #include <dlfcn.h>
 
-namespace lcf::win::platform::linux_wayland::abi {
+namespace lcf::win::details::platform::linux_wayland::abi {
 
 namespace {
 
@@ -210,4 +210,4 @@ const WaylandApi & load_wayland_api() noexcept
     return s_api;
 }
 
-} // namespace lcf::win::platform::linux_wayland::abi
+} // namespace lcf::win::details::platform::linux_wayland::abi

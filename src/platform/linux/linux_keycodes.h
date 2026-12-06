@@ -7,7 +7,7 @@
 
 #include <linux/input-event-codes.h>
 
-namespace lcf::win::platform::linux_detail {
+namespace lcf::win::details::platform::linux_detail {
 
 consteval std::array<KeyCode, 256> make_evdev_key_table() noexcept
 {
@@ -89,4 +89,4 @@ constexpr KeyModFlags key_code_to_mod_flag(KeyCode key) noexcept
     }
 }
 
-} // namespace lcf::win::platform::linux_detail
+} // namespace lcf::win::details::platform::linux_detail

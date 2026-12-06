@@ -2,7 +2,7 @@
 
 #include <dlfcn.h>
 
-namespace lcf::win::platform::linux_xcb::abi {
+namespace lcf::win::details::platform::linux_xcb::abi {
 
 namespace {
 
@@ -112,4 +112,4 @@ const XcbApi & load_xcb_api() noexcept
     return s_api;
 }
 
-} // namespace lcf::win::platform::linux_xcb::abi
+} // namespace lcf::win::details::platform::linux_xcb::abi

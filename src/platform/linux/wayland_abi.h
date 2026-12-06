@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace lcf::win::platform::linux_wayland::abi {
+namespace lcf::win::details::platform::linux_wayland::abi {
 
 struct wl_display;
 struct wl_proxy;
@@ -228,4 +228,4 @@ struct WaylandApi
 
 const WaylandApi & load_wayland_api() noexcept;
 
-} // namespace lcf::win::platform::linux_wayland::abi
+} // namespace lcf::win::details::platform::linux_wayland::abi

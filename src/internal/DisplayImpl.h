@@ -36,7 +36,7 @@ struct WindowSlot
     std::atomic<WindowId> m_active_id {WindowId::eInvalid};
     WindowHandle m_native_handle {};
     AtomicWindowState m_state {};
-    platform::PlatformWindowStorage m_platform {};
+    platform::PlatformWindowStorage m_platform_window_storage {};
 };
 
 struct DisplayImpl
@@ -72,12 +72,12 @@ struct DisplayImpl
         if (not m_platform_ready.load(std::memory_order_acquire)) { return; }
         for (auto & slot : m_slots) {
             if (is_valid(slot.m_active_id.exchange(WindowId::eInvalid, std::memory_order_acq_rel))) {
-                platform::window_destroy(m_platform, slot.m_platform, this->host());
+                platform::window_destroy(m_platform_display_storage, slot.m_platform_window_storage, this->host());
                 slot.m_state.reset();
                 m_active_window_count.fetch_sub(1, std::memory_order_relaxed);
             }
         }
-        platform::display_shutdown(m_platform, this->host());
+        platform::display_shutdown(m_platform_display_storage, this->host());
         m_platform_ready.store(false, std::memory_order_release);
     }
 
@@ -137,7 +137,7 @@ struct DisplayImpl
     WindowId getSlotWindowId(std::uint32_t slot_index) const noexcept
     { return slot_index < m_slots.size() ? m_slots[slot_index].m_active_id.load(std::memory_order_acquire) : WindowId::eInvalid; }
     platform::PlatformWindowStorage * getWindowStorage(std::uint32_t slot_index) noexcept
-    { return slot_index < m_slots.size() ? &m_slots[slot_index].m_platform : nullptr; }
+    { return slot_index < m_slots.size() ? &m_slots[slot_index].m_platform_window_storage : nullptr; }
     std::size_t getMaxWindowCount() const noexcept { return m_slots.size(); }
     bool consumeWakeFlag() noexcept { return m_wake_pending.exchange(false, std::memory_order_acq_rel); }
     bool isWakeFlagSet() const noexcept { return m_wake_pending.load(std::memory_order_acquire); }
@@ -163,7 +163,7 @@ struct DisplayImpl
         auto & slot = m_slots[slot_index];
         WindowId expected = id;
         if (not slot.m_active_id.compare_exchange_strong(expected, WindowId::eInvalid, std::memory_order_acq_rel)) { return {}; }
-        platform::window_destroy(m_platform, slot.m_platform, this->host());
+        platform::window_destroy(m_platform_display_storage, slot.m_platform_window_storage, this->host());
         slot.m_state.reset();
         m_active_window_count.fetch_sub(1, std::memory_order_relaxed);
         return {};
@@ -180,7 +180,7 @@ struct DisplayImpl
     AnyLiveResizeObserverRef m_live_resize_observer {};
     EventRingVariant m_event_ring;
     std::pmr::vector<WindowSlot> m_slots;
-    platform::PlatformDisplayStorage m_platform {};
+    platform::PlatformDisplayStorage m_platform_display_storage {};
 };
 
 } // namespace lcf::win::details

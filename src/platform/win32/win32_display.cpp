@@ -9,7 +9,7 @@
 #include <memory>
 #include <span>
 
-namespace lcf::win::platform {
+namespace lcf::win::details::platform {
 
 using namespace win32_detail;
 
@@ -76,14 +76,16 @@ BOOL CALLBACK monitor_list_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) no
 
 BackendKind backend_kind(const PlatformDisplayStorage &) noexcept { return BackendKind::eWin32; }
 
-std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host) noexcept
+std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept
 {
     auto * disp = std::construct_at(reinterpret_cast<Win32DisplayData *>(storage.m_bytes));
     disp->m_host = host;
     disp->m_hinstance = GetModuleHandleW(nullptr);
     disp->m_owner_tid = GetCurrentThreadId();
     disp->m_shcore_dll = LoadLibraryW(L"shcore.dll");
-    enable_process_dpi_awareness(disp->m_shcore_dll);
+    if (options.getDpiAwareness() == win::platform::DisplayOptions::DpiAwareness::ePerMonitorV2) {
+        enable_process_dpi_awareness(disp->m_shcore_dll);
+    }
 
     if (const HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
         disp->m_get_dpi_for_window = reinterpret_cast<GetDpiForWindowFn>(reinterpret_cast<void *>(GetProcAddress(user32, "GetDpiForWindow")));
@@ -92,9 +94,11 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host)
     if (disp->m_shcore_dll) {
         disp->m_get_dpi_for_monitor = reinterpret_cast<GetDpiForMonitorFn>(reinterpret_cast<void *>(GetProcAddress(disp->m_shcore_dll, "GetDpiForMonitor")));
     }
-    if (const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll")) {
-        if (const auto create_timer = reinterpret_cast<CreateWaitableTimerExWFn>(reinterpret_cast<void *>(GetProcAddress(kernel32, "CreateWaitableTimerExW")))) {
-            disp->m_waitable_timer = create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS);
+    if (options.usesHighResolutionTimer()) {
+        if (const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll")) {
+            if (const auto create_timer = reinterpret_cast<CreateWaitableTimerExWFn>(reinterpret_cast<void *>(GetProcAddress(kernel32, "CreateWaitableTimerExW")))) {
+                disp->m_waitable_timer = create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS);
+            }
         }
     }
 
@@ -236,4 +240,4 @@ void wake(PlatformDisplayStorage & storage) noexcept
     }
 }
 
-} // namespace lcf::win::platform
+} // namespace lcf::win::details::platform

@@ -61,10 +61,10 @@ public:
     LCF_WINDOW_API std::error_code setCursorMode(CursorMode mode) noexcept;
     LCF_WINDOW_API std::error_code destroy() noexcept;
 private:
-    Window(std::weak_ptr<details::DisplayImpl> display_wp, std::uint32_t slot_index, WindowId id) noexcept :
-        m_display_wp(std::move(display_wp)), m_slot_index(slot_index), m_id(id) {}
+    Window(std::weak_ptr<details::DisplayImpl> display_impl_wp, std::uint32_t slot_index, WindowId id) noexcept :
+        m_display_impl_wp(std::move(display_impl_wp)), m_slot_index(slot_index), m_id(id) {}
 private:
-    std::weak_ptr<details::DisplayImpl> m_display_wp {};
+    std::weak_ptr<details::DisplayImpl> m_display_impl_wp {};
     std::uint32_t m_slot_index = 0;
     WindowId m_id = WindowId::eInvalid;
 };

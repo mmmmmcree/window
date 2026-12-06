@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory_resource>
 #include <ranges>
 #include <string>
@@ -130,6 +131,22 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     EXPECT_LT(opts.getStorageRequirements().getSizeInBytes(), opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes());
     EXPECT_EQ(opts.getStorageRequirements().getSizeInBytes(), lwin::Display::get_storage_requirements(opts).getSizeInBytes());
     EXPECT_EQ(opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes(), lwin::TimedDisplay::get_storage_requirements(opts).getSizeInBytes());
+
+#if defined(_WIN32)
+    static_assert(lwin::platform::DisplayOptions {}.getDpiAwareness() == lwin::platform::DisplayOptions::DpiAwareness::ePerMonitorV2);
+    static_assert(lwin::platform::DisplayOptions {}.usesHighResolutionTimer());
+    static_assert(not lwin::DisplayOptions {}.setPlatformOptions(
+        lwin::platform::DisplayOptions {}.setHighResolutionTimer(false).setDpiAwareness(lwin::platform::DisplayOptions::DpiAwareness::eRespectExisting))
+        .getPlatformOptions().usesHighResolutionTimer());
+#elif defined(__linux__)
+    static_assert(lwin::platform::DisplayOptions {}.getBackendPreference() == lwin::platform::DisplayOptions::BackendPreference::eAuto);
+    static_assert(lwin::DisplayOptions {}.setPlatformOptions(
+        lwin::platform::DisplayOptions {}.setBackendPreference(lwin::platform::DisplayOptions::BackendPreference::eXcbOnly))
+        .getPlatformOptions().getBackendPreference() == lwin::platform::DisplayOptions::BackendPreference::eXcbOnly);
+#elif defined(__APPLE__)
+    static_assert(lwin::platform::DisplayOptions {}.getActivationPolicy() == lwin::platform::DisplayOptions::ActivationPolicy::eRegular);
+    static_assert(lwin::platform::WindowOptions {}.getFullscreenStyle() == lwin::platform::WindowOptions::FullscreenStyle::eBorderless);
+#endif
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -550,6 +567,20 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     EXPECT_TRUE(stdr::empty(disp.drainEvents()));
 }
 
+TEST(Win32, PlatformOptionsRespectExistingDpiAndCoarseTimer)
+{
+    lwin::DisplayOptions options;
+    options.setMaxWindows(1).setEventQueueCapacity(16);
+    options.platformOptions()
+        .setDpiAwareness(lwin::platform::DisplayOptions::DpiAwareness::eRespectExisting)
+        .setHighResolutionTimer(false);
+    auto disp_exp = lwin::Display::create(std::move(options));
+    ASSERT_TRUE(disp_exp.has_value()) << disp_exp.error().message();
+    const auto t0 = lwin::Display::clock_t::now();
+    EXPECT_FALSE(static_cast<bool>(disp_exp->waitUntil(t0 + std::chrono::milliseconds(15))));
+    EXPECT_LT(lwin::Display::clock_t::now() - t0, std::chrono::milliseconds(500));
+}
+
 #elif defined(__linux__)
 
 TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
@@ -741,6 +772,35 @@ TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
     const auto t0 = lwin::TimedDisplay::clock_t::now();
     EXPECT_FALSE(static_cast<bool>(disp.waitUntil(t0 + std::chrono::milliseconds(25))));
     EXPECT_LT(lwin::TimedDisplay::clock_t::now() - t0, std::chrono::milliseconds(500));
+}
+
+TEST(Linux, PlatformOptionsBackendPreferenceAndAppId)
+{
+    // Only validate programmatic preference when env override is unset.
+    const char * env_override = std::getenv("LCF_WINDOW_BACKEND");
+    if (env_override and env_override[0] != '\0') { GTEST_SKIP() << "LCF_WINDOW_BACKEND env override active."; }
+
+    using Pref = lwin::platform::DisplayOptions::BackendPreference;
+    {
+        lwin::DisplayOptions xcb_opts;
+        xcb_opts.setMaxWindows(1).setEventQueueCapacity(16).platformOptions().setBackendPreference(Pref::eXcbOnly);
+        if (auto disp_exp = lwin::Display::create(std::move(xcb_opts))) {
+            EXPECT_EQ(disp_exp->getBackendKind(), lwin::BackendKind::eXcb);
+            lwin::WindowCreateInfo info {"xcb-app-id"};
+            info.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
+            EXPECT_TRUE(disp_exp->createWindow(info).has_value());
+        }
+    }
+    {
+        lwin::DisplayOptions wl_opts;
+        wl_opts.setMaxWindows(1).setEventQueueCapacity(16).platformOptions().setBackendPreference(Pref::eWaylandOnly);
+        if (auto disp_exp = lwin::Display::create(std::move(wl_opts))) {
+            EXPECT_EQ(disp_exp->getBackendKind(), lwin::BackendKind::eWayland);
+            lwin::WindowCreateInfo info {"wl-app-id"};
+            info.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
+            EXPECT_TRUE(disp_exp->createWindow(info).has_value());
+        }
+    }
 }
 
 #endif // defined(_WIN32) / defined(__linux__)

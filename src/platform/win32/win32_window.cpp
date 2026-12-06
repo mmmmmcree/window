@@ -11,7 +11,7 @@
 #include <cmath>
 #include <memory>
 
-namespace lcf::win::platform::win32_detail {
+namespace lcf::win::details::platform::win32_detail {
 
 namespace {
 
@@ -349,9 +349,9 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
 
-} // namespace lcf::win::platform::win32_detail
+} // namespace lcf::win::details::platform::win32_detail
 
-namespace lcf::win::platform {
+namespace lcf::win::details::platform {
 
 using namespace win32_detail;
 
@@ -592,4 +592,4 @@ std::error_code window_set_cursor_mode(PlatformDisplayStorage &, PlatformWindowS
     return {};
 }
 
-} // namespace lcf::win::platform
+} // namespace lcf::win::details::platform

@@ -16,7 +16,7 @@ std::error_code mutate_window(const std::weak_ptr<details::DisplayImpl> & displa
     if (not display_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
     auto * slot_p = display_sp->findLiveSlot(slot_index, id);
     if (not slot_p) { return make_error_code(errc::window_not_created); }
-    return fn(display_sp->m_platform, slot_p->m_platform);
+    return fn(display_sp->m_platform_display_storage, slot_p->m_platform_window_storage);
 }
 
 } // namespace
@@ -26,7 +26,7 @@ int version() noexcept { return 1; }
 Window::~Window() noexcept { (void)this->destroy(); }
 
 Window::Window(Window && other) noexcept :
-    m_display_wp(std::move(other.m_display_wp)),
+    m_display_impl_wp(std::move(other.m_display_impl_wp)),
     m_slot_index(std::exchange(other.m_slot_index, 0u)),
     m_id(std::exchange(other.m_id, WindowId::eInvalid)) {}
 
@@ -34,7 +34,7 @@ Window & Window::operator=(Window && other) noexcept
 {
     if (this != &other) {
         (void)this->destroy();
-        m_display_wp = std::move(other.m_display_wp);
+        m_display_impl_wp = std::move(other.m_display_impl_wp);
         m_slot_index = std::exchange(other.m_slot_index, 0u);
         m_id = std::exchange(other.m_id, WindowId::eInvalid);
     }
@@ -44,13 +44,13 @@ Window & Window::operator=(Window && other) noexcept
 Window::operator bool() const noexcept
 {
     if (not is_valid(m_id)) { return false; }
-    const auto display_sp = m_display_wp.lock();
+    const auto display_sp = m_display_impl_wp.lock();
     return display_sp and display_sp->findLiveSlot(m_slot_index, m_id) != nullptr;
 }
 
 std::expected<WindowHandle, std::error_code> Window::getNativeHandle() const noexcept
 {
-    const auto display_sp = m_display_wp.lock();
+    const auto display_sp = m_display_impl_wp.lock();
     if (not display_sp) { return std::unexpected(make_error_code(errc::window_not_created)); }
     const auto * slot_p = display_sp->findLiveSlot(m_slot_index, m_id);
     if (not slot_p) { return std::unexpected(make_error_code(errc::window_not_created)); }
@@ -59,7 +59,7 @@ std::expected<WindowHandle, std::error_code> Window::getNativeHandle() const noe
 
 WindowStateSnapshot Window::getStateSnapshot() const noexcept
 {
-    const auto display_sp = m_display_wp.lock();
+    const auto display_sp = m_display_impl_wp.lock();
     if (not display_sp) { return {}; }
     const auto * slot_p = display_sp->findLiveSlot(m_slot_index, m_id);
     return slot_p ? slot_p->m_state.load() : WindowStateSnapshot {};
@@ -78,37 +78,37 @@ bool Window::isMaximized() const noexcept { return this->getStateSnapshot().isMa
 bool Window::isFullscreen() const noexcept { return this->getStateSnapshot().isFullscreen(); }
 bool Window::isCloseRequested() const noexcept { return this->getStateSnapshot().isCloseRequested(); }
 
-std::error_code Window::show() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_show); }
-std::error_code Window::hide() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_hide); }
-std::error_code Window::focus() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_focus); }
-std::error_code Window::setTitle(std::string_view utf8_title) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [utf8_title](auto & d, auto & w) noexcept { return platform::window_set_title(d, w, utf8_title); }); }
-std::error_code Window::setPosition(Position position) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [position](auto & d, auto & w) noexcept { return platform::window_set_position(d, w, position); }); }
-std::error_code Window::setWindowMode(WindowMode mode) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [mode](auto & d, auto & w) noexcept { return platform::window_set_mode(d, w, mode); }); }
-std::error_code Window::setResizable(bool resizable) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [resizable](auto & d, auto & w) noexcept { return platform::window_set_resizable(d, w, resizable); }); }
-std::error_code Window::setBorderless(bool borderless) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [borderless](auto & d, auto & w) noexcept { return platform::window_set_borderless(d, w, borderless); }); }
-std::error_code Window::setCursorMode(CursorMode mode) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [mode](auto & d, auto & w) noexcept { return platform::window_set_cursor_mode(d, w, mode); }); }
+std::error_code Window::show() noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, &details::platform::window_show); }
+std::error_code Window::hide() noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, &details::platform::window_hide); }
+std::error_code Window::focus() noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, &details::platform::window_focus); }
+std::error_code Window::setTitle(std::string_view utf8_title) noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, [utf8_title](auto & d, auto & w) noexcept { return details::platform::window_set_title(d, w, utf8_title); }); }
+std::error_code Window::setPosition(Position position) noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, [position](auto & d, auto & w) noexcept { return details::platform::window_set_position(d, w, position); }); }
+std::error_code Window::setWindowMode(WindowMode mode) noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, [mode](auto & d, auto & w) noexcept { return details::platform::window_set_mode(d, w, mode); }); }
+std::error_code Window::setResizable(bool resizable) noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, [resizable](auto & d, auto & w) noexcept { return details::platform::window_set_resizable(d, w, resizable); }); }
+std::error_code Window::setBorderless(bool borderless) noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, [borderless](auto & d, auto & w) noexcept { return details::platform::window_set_borderless(d, w, borderless); }); }
+std::error_code Window::setCursorMode(CursorMode mode) noexcept { return mutate_window(m_display_impl_wp, m_slot_index, m_id, [mode](auto & d, auto & w) noexcept { return details::platform::window_set_cursor_mode(d, w, mode); }); }
 
 std::error_code Window::setLogicalSize(LogicalSize size) noexcept
 {
     if (size.isEmpty()) { return make_error_code(errc::invalid_argument); }
-    return mutate_window(m_display_wp, m_slot_index, m_id, [size](auto & d, auto & w) noexcept { return platform::window_set_logical_size(d, w, size); });
+    return mutate_window(m_display_impl_wp, m_slot_index, m_id, [size](auto & d, auto & w) noexcept { return details::platform::window_set_logical_size(d, w, size); });
 }
 
 std::error_code Window::destroy() noexcept
 {
     if (not is_valid(m_id)) { return {}; }
-    const auto display_sp = m_display_wp.lock();
+    const auto display_sp = m_display_impl_wp.lock();
     if (not display_sp) {
         m_id = WindowId::eInvalid;
         m_slot_index = 0u;
-        m_display_wp.reset();
+        m_display_impl_wp.reset();
         return {};
     }
     const auto ec = display_sp->destroySlot(m_slot_index, m_id);
     if (not ec) {
         m_id = WindowId::eInvalid;
         m_slot_index = 0u;
-        m_display_wp.reset();
+        m_display_impl_wp.reset();
     }
     return ec;
 }

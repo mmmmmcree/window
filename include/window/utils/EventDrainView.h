@@ -31,30 +31,30 @@ class EventDrainView
     public:
         ~Iterator() noexcept = default;
         Iterator() noexcept = default;
-        Iterator(void * source_p, pop_fn_t pop_f, std::size_t remaining) noexcept :
-            m_source_p(source_p), m_pop_f(pop_f), m_remaining(remaining) {}
+        Iterator(void * source_p, pop_fn_t pop_f, std::size_t remaining_count) noexcept :
+            m_source_p(source_p), m_pop_f(pop_f), m_remaining_count(remaining_count) {}
         Iterator(const Iterator &) = delete;
         Iterator(Iterator &&) noexcept = default;
         Iterator & operator=(const Iterator &) = delete;
         Iterator & operator=(Iterator &&) noexcept = default;
     public:
-        const EventT & operator*() const noexcept { return *m_current; }
-        const EventT * operator->() const noexcept { return std::addressof(*m_current); }
+        const EventT & operator*() const noexcept { return *m_current_event; }
+        const EventT * operator->() const noexcept { return std::addressof(*m_current_event); }
         Iterator & operator++() noexcept
         {
-            if (not m_pop_f or m_remaining == 0u) { m_current.reset(); return *this; }
-            --m_remaining;
-            if (not m_current) { m_current.emplace(); }
-            if (not m_pop_f(m_source_p, *m_current)) { m_current.reset(); }
+            if (not m_pop_f or m_remaining_count == 0u) { m_current_event.reset(); return *this; }
+            --m_remaining_count;
+            if (not m_current_event) { m_current_event.emplace(); }
+            if (not m_pop_f(m_source_p, *m_current_event)) { m_current_event.reset(); }
             return *this;
         }
         void operator++(int) noexcept { ++(*this); }
-        bool operator==(std::default_sentinel_t) const noexcept { return not m_current.has_value(); }
+        bool operator==(std::default_sentinel_t) const noexcept { return not m_current_event.has_value(); }
     private:
         void * m_source_p = nullptr;
         pop_fn_t m_pop_f = nullptr;
-        std::size_t m_remaining = 0;
-        std::optional<EventT> m_current {};
+        std::size_t m_remaining_count = 0;
+        std::optional<EventT> m_current_event {};
     };
 public:
     ~EventDrainView() noexcept = default;

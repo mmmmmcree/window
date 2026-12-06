@@ -17,6 +17,7 @@ using lcf::win::config::k_default_coalesce_resizes;
 using lcf::win::config::k_default_window_logical_size;
 using lcf::win::config::k_default_window_flags;
 using lcf::win::config::k_default_cursor_mode;
+using lcf::win::config::k_default_app_id;
 using lcf::win::config::k_fallback_display_pixel_size;
 } // namespace config
 
@@ -122,6 +123,11 @@ using lcf::win::Event;
 using lcf::win::TimedEvent;
 
 // Options & primary types
+namespace platform {
+using lcf::win::platform::DisplayOptions;
+using lcf::win::platform::WindowOptions;
+} // namespace platform
+
 using lcf::win::DisplayOptions;
 using lcf::win::WindowCreateInfo;
 using lcf::win::EventDrainView;

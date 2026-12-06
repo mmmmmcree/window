@@ -1,0 +1,156 @@
+#pragma once
+
+#include <window/config/macros.h>
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+LCF_WINDOW_EXPORT
+namespace lcf::win::platform {
+
+#if defined(_WIN32)
+
+class DisplayOptions
+{
+    using Self = DisplayOptions;
+public:
+    enum class DpiAwareness : std::uint8_t
+    {
+        ePerMonitorV2 = 0,
+        eRespectExisting,
+    };
+public:
+    ~DisplayOptions() noexcept = default;
+    DisplayOptions() noexcept = default;
+    DisplayOptions(const DisplayOptions &) noexcept = default;
+    DisplayOptions(DisplayOptions &&) noexcept = default;
+    DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
+    DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
+public:
+    constexpr Self & setDpiAwareness(DpiAwareness policy) noexcept { m_dpi_awareness = policy; return *this; }
+    constexpr Self & setHighResolutionTimer(bool enabled) noexcept { m_use_high_resolution_timer = enabled; return *this; }
+public:
+    constexpr DpiAwareness getDpiAwareness() const noexcept { return m_dpi_awareness; }
+    constexpr bool usesHighResolutionTimer() const noexcept { return m_use_high_resolution_timer; }
+private:
+    DpiAwareness m_dpi_awareness = DpiAwareness::ePerMonitorV2;
+    bool m_use_high_resolution_timer = true;
+};
+
+class WindowOptions
+{
+public:
+    ~WindowOptions() noexcept = default;
+    WindowOptions() noexcept = default;
+    WindowOptions(const WindowOptions &) noexcept = default;
+    WindowOptions(WindowOptions &&) noexcept = default;
+    WindowOptions & operator=(const WindowOptions &) noexcept = default;
+    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+};
+
+#elif defined(__APPLE__)
+
+class DisplayOptions
+{
+    using Self = DisplayOptions;
+public:
+    enum class ActivationPolicy : std::uint8_t
+    {
+        eRegular = 0,
+        eAccessory,
+        eRespectExisting,
+    };
+public:
+    ~DisplayOptions() noexcept = default;
+    DisplayOptions() noexcept = default;
+    DisplayOptions(const DisplayOptions &) noexcept = default;
+    DisplayOptions(DisplayOptions &&) noexcept = default;
+    DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
+    DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
+public:
+    constexpr Self & setActivationPolicy(ActivationPolicy policy) noexcept { m_activation_policy = policy; return *this; }
+public:
+    constexpr ActivationPolicy getActivationPolicy() const noexcept { return m_activation_policy; }
+private:
+    ActivationPolicy m_activation_policy = ActivationPolicy::eRegular;
+};
+
+class WindowOptions
+{
+    using Self = WindowOptions;
+public:
+    enum class FullscreenStyle : std::uint8_t
+    {
+        eBorderless = 0,
+        eNativeSpaces,
+    };
+public:
+    ~WindowOptions() noexcept = default;
+    WindowOptions() noexcept = default;
+    WindowOptions(const WindowOptions &) noexcept = default;
+    WindowOptions(WindowOptions &&) noexcept = default;
+    WindowOptions & operator=(const WindowOptions &) noexcept = default;
+    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+public:
+    constexpr Self & setFullscreenStyle(FullscreenStyle style) noexcept { m_fullscreen_style = style; return *this; }
+public:
+    constexpr FullscreenStyle getFullscreenStyle() const noexcept { return m_fullscreen_style; }
+private:
+    FullscreenStyle m_fullscreen_style = FullscreenStyle::eBorderless;
+};
+
+#elif defined(__linux__)
+
+class DisplayOptions
+{
+    using Self = DisplayOptions;
+public:
+    enum class BackendPreference : std::uint8_t
+    {
+        eAuto = 0,
+        ePreferXcb,
+        eWaylandOnly,
+        eXcbOnly,
+    };
+public:
+    ~DisplayOptions() noexcept = default;
+    DisplayOptions() noexcept = default;
+    DisplayOptions(const DisplayOptions &) noexcept = default;
+    DisplayOptions(DisplayOptions &&) noexcept = default;
+    DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
+    DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
+public:
+    constexpr Self & setBackendPreference(BackendPreference preference) noexcept { m_backend_preference = preference; return *this; }
+public:
+    constexpr BackendPreference getBackendPreference() const noexcept { return m_backend_preference; }
+private:
+    BackendPreference m_backend_preference = BackendPreference::eAuto;
+};
+
+class WindowOptions
+{
+    using Self = WindowOptions;
+public:
+    ~WindowOptions() noexcept = default;
+    WindowOptions() noexcept = default;
+    WindowOptions(const WindowOptions &) = default;
+    WindowOptions(WindowOptions &&) noexcept = default;
+    WindowOptions & operator=(const WindowOptions &) = default;
+    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+public:
+    Self & setAppId(std::string_view app_id) { m_app_id.assign(app_id.data(), app_id.size()); return *this; }
+public:
+    std::string_view getAppId() const noexcept { return m_app_id; }
+private:
+    std::string m_app_id {};
+};
+
+#else
+
+class DisplayOptions {};
+class WindowOptions {};
+
+#endif
+
+} // namespace lcf::win::platform

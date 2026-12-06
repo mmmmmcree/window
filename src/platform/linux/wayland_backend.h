@@ -2,7 +2,7 @@
 
 #include "platform/linux/linux_common.h"
 
-namespace lcf::win::platform::linux_wayland {
+namespace lcf::win::details::platform::linux_wayland {
 
 using linux_detail::LinuxDisplayStorage;
 using linux_detail::clock_t;
@@ -34,4 +34,4 @@ std::error_code window_set_resizable(LinuxDisplayStorage & display, PlatformWind
 std::error_code window_set_borderless(LinuxDisplayStorage & display, PlatformWindowStorage & win, bool borderless) noexcept;
 std::error_code window_set_cursor_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win, CursorMode mode) noexcept;
 
-} // namespace lcf::win::platform::linux_wayland
+} // namespace lcf::win::details::platform::linux_wayland

@@ -103,47 +103,47 @@ public:
     BasicDisplay(BasicDisplay &&) noexcept = default;
     BasicDisplay & operator=(const BasicDisplay &) = delete;
     BasicDisplay & operator=(BasicDisplay &&) noexcept = default;
-    explicit operator bool() const noexcept { return static_cast<bool>(m_core); }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_display_core); }
 public:
-    BackendKind getBackendKind() const noexcept { return m_core.getBackendKind(); }
-    bool isOwnerThread() const noexcept { return m_core.isOwnerThread(); }
-    std::size_t getActiveWindowCount() const noexcept { return m_core.getActiveWindowCount(); }
-    std::size_t getMaxWindowCount() const noexcept { return m_core.getMaxWindowCount(); }
-    std::expected<DisplayInfo, std::error_code> getPrimaryDisplay() const noexcept { return m_core.getPrimaryDisplay(); }
-    std::size_t getDisplayCount() const noexcept { return m_core.getDisplayCount(); }
-    std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept { return m_core.getDisplay(index); }
-    std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept { return m_core.queryDisplays(out); }
-    std::expected<Window, std::error_code> createWindow(const WindowCreateInfo & info = {}) noexcept { return m_core.createWindow(info); }
-    StepReport driveOne() noexcept { return m_core.driveOne(); }
-    StepReport pumpEvents(std::size_t max_count = 0) noexcept { return m_core.pumpEvents(max_count); }
-    std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept { return m_core.waitUntil(deadline); }
-    bool canWait() const noexcept { return m_core.canWait(); }
-    void wake() noexcept { m_core.wake(); }
-    void setWakeTarget(AnyWakeableRef wake_target) noexcept { m_core.setWakeTarget(wake_target); }
+    BackendKind getBackendKind() const noexcept { return m_display_core.getBackendKind(); }
+    bool isOwnerThread() const noexcept { return m_display_core.isOwnerThread(); }
+    std::size_t getActiveWindowCount() const noexcept { return m_display_core.getActiveWindowCount(); }
+    std::size_t getMaxWindowCount() const noexcept { return m_display_core.getMaxWindowCount(); }
+    std::expected<DisplayInfo, std::error_code> getPrimaryDisplay() const noexcept { return m_display_core.getPrimaryDisplay(); }
+    std::size_t getDisplayCount() const noexcept { return m_display_core.getDisplayCount(); }
+    std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept { return m_display_core.getDisplay(index); }
+    std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept { return m_display_core.queryDisplays(out); }
+    std::expected<Window, std::error_code> createWindow(const WindowCreateInfo & info = {}) noexcept { return m_display_core.createWindow(info); }
+    StepReport driveOne() noexcept { return m_display_core.driveOne(); }
+    StepReport pumpEvents(std::size_t max_count = 0) noexcept { return m_display_core.pumpEvents(max_count); }
+    std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept { return m_display_core.waitUntil(deadline); }
+    bool canWait() const noexcept { return m_display_core.canWait(); }
+    void wake() noexcept { m_display_core.wake(); }
+    void setWakeTarget(AnyWakeableRef wake_target) noexcept { m_display_core.setWakeTarget(wake_target); }
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
     void setWakeTarget(Target & wake_target) noexcept { this->setWakeTarget(AnyWakeableRef {wake_target}); }
-    void setLiveResizeObserver(AnyLiveResizeObserverRef observer) noexcept { m_core.setLiveResizeObserver(observer); }
+    void setLiveResizeObserver(AnyLiveResizeObserverRef observer) noexcept { m_display_core.setLiveResizeObserver(observer); }
     template <live_resize_observer_c Observer>
     requires (not std::same_as<std::remove_cv_t<Observer>, AnyLiveResizeObserverRef>) and (not std::is_const_v<Observer>)
     void setLiveResizeObserver(Observer & observer) noexcept { this->setLiveResizeObserver(AnyLiveResizeObserverRef {observer}); }
-    bool tryPopEvent(EventT & out) noexcept { return m_core.tryPopEvent(out); }
+    bool tryPopEvent(EventT & out) noexcept { return m_display_core.tryPopEvent(out); }
     std::optional<EventT> tryPopEvent() noexcept
     {
         EventT ev {};
-        if (not m_core.tryPopEvent(ev)) { return std::nullopt; }
+        if (not m_display_core.tryPopEvent(ev)) { return std::nullopt; }
         return ev;
     }
-    std::span<EventT> drainEvents(std::span<EventT> out) noexcept { return m_core.drainEvents(out); }
+    std::span<EventT> drainEvents(std::span<EventT> out) noexcept { return m_display_core.drainEvents(out); }
     EventDrainView<EventT> drainEvents() noexcept { return EventDrainView<EventT> {*this}; }
     EventDrainView<EventT> drainEvents(std::size_t max_count) noexcept { return EventDrainView<EventT> {*this, max_count}; }
-    bool hasPendingEvents() const noexcept { return m_core.hasPendingEvents(); }
-    std::size_t getPendingEventCount() const noexcept { return m_core.getPendingEventCount(); }
-    std::uint64_t getDroppedEventCount() const noexcept { return m_core.getDroppedEventCount(); }
+    bool hasPendingEvents() const noexcept { return m_display_core.hasPendingEvents(); }
+    std::size_t getPendingEventCount() const noexcept { return m_display_core.getPendingEventCount(); }
+    std::uint64_t getDroppedEventCount() const noexcept { return m_display_core.getDroppedEventCount(); }
 private:
-    explicit BasicDisplay(details::DisplayCore core) noexcept : m_core(std::move(core)) {}
+    explicit BasicDisplay(details::DisplayCore core) noexcept : m_display_core(std::move(core)) {}
 private:
-    details::DisplayCore m_core {};
+    details::DisplayCore m_display_core {};
 };
 
 using Display = BasicDisplay<Event>;

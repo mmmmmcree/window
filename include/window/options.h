@@ -7,6 +7,7 @@
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 #include <window/export.h>
+#include <window/platform/options.h>
 #include <window/utils/AnyLiveResizeObserverRef.h>
 #include <window/utils/AnyWakeableRef.h>
 
@@ -49,6 +50,8 @@ public:
     Self & setLiveResizeObserver(Observer & observer) noexcept { return this->setLiveResizeObserver(AnyLiveResizeObserverRef {observer}); }
     Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
     Self & clearMemoryResource() noexcept { m_memory_resource_p = nullptr; return *this; }
+    constexpr Self & setPlatformOptions(platform::DisplayOptions options) noexcept { m_platform_display_options = std::move(options); return *this; }
+    constexpr platform::DisplayOptions & platformOptions() noexcept { return m_platform_display_options; }
 public:
     template <event_type_c EventT = Event>
     StorageRequirements getStorageRequirements() const noexcept
@@ -61,6 +64,7 @@ public:
     AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
     AnyLiveResizeObserverRef getLiveResizeObserver() const noexcept { return m_live_resize_observer; }
     std::pmr::memory_resource * getMemoryResource() const noexcept { return m_memory_resource_p; }
+    constexpr const platform::DisplayOptions & getPlatformOptions() const noexcept { return m_platform_display_options; }
 private:
     LCF_WINDOW_API StorageRequirements getStorageRequirementsImpl(std::type_identity<Event>) const noexcept;
     LCF_WINDOW_API StorageRequirements getStorageRequirementsImpl(std::type_identity<TimedEvent>) const noexcept;
@@ -73,6 +77,7 @@ private:
     AnyWakeableRef m_wake_target {};
     AnyLiveResizeObserverRef m_live_resize_observer {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;
+    platform::DisplayOptions m_platform_display_options {};
 };
 
 class WindowCreateInfo
@@ -102,6 +107,8 @@ public:
     Self & addFlags(WindowFlags flags) noexcept { m_flags |= flags; return *this; }
     Self & removeFlags(WindowFlags flags) noexcept { m_flags &= ~flags; return *this; }
     Self & setCursorMode(CursorMode mode) noexcept { m_cursor_mode = mode; return *this; }
+    Self & setPlatformOptions(platform::WindowOptions options) noexcept { m_platform_window_options = std::move(options); return *this; }
+    platform::WindowOptions & platformOptions() noexcept { return m_platform_window_options; }
 public:
     std::string_view getTitle() const noexcept { return m_title; }
     LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
@@ -111,6 +118,7 @@ public:
     std::optional<LogicalSize> getMaxSize() const noexcept { return m_max_size; }
     WindowFlags getFlags() const noexcept { return m_flags; }
     CursorMode getCursorMode() const noexcept { return m_cursor_mode; }
+    const platform::WindowOptions & getPlatformOptions() const noexcept { return m_platform_window_options; }
 private:
     std::string m_title {};
     LogicalSize m_logical_size = config::k_default_window_logical_size;
@@ -120,6 +128,7 @@ private:
     std::optional<LogicalSize> m_max_size {};
     WindowFlags m_flags = config::k_default_window_flags;
     CursorMode m_cursor_mode = config::k_default_cursor_mode;
+    platform::WindowOptions m_platform_window_options {};
 };
 
 } // namespace lcf::win

@@ -12,6 +12,7 @@
 #include <window/declarations/structs.h>
 #include <window/export.h>
 #include <window/options.h>
+#include <window/platform/options.h>
 #include <window/utils/AnyLiveResizeObserverRef.h>
 #include <window/utils/AnyWakeableRef.h>
 #include <window/utils/EventDrainView.h>

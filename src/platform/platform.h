@@ -18,7 +18,7 @@ namespace lcf::win::details {
 struct DisplayImpl;
 } // namespace lcf::win::details
 
-namespace lcf::win::platform {
+namespace lcf::win::details::platform {
 
 // Inline PMR storage keeps OS headers strictly in src/platform/*.cpp with zero heap allocations.
 inline constexpr std::size_t k_platform_display_storage_bytes = 2048;
@@ -49,7 +49,7 @@ private:
 };
 
 BackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept;
-std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host) noexcept;
+std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept;
 void display_shutdown(PlatformDisplayStorage & storage, DisplayHost host) noexcept;
 std::expected<DisplayInfo, std::error_code> get_primary_display(const PlatformDisplayStorage & storage) noexcept;
 std::size_t get_display_count(const PlatformDisplayStorage & storage) noexcept;
@@ -76,4 +76,4 @@ std::error_code window_set_resizable(PlatformDisplayStorage & display, PlatformW
 std::error_code window_set_borderless(PlatformDisplayStorage & display, PlatformWindowStorage & win, bool borderless) noexcept;
 std::error_code window_set_cursor_mode(PlatformDisplayStorage & display, PlatformWindowStorage & win, CursorMode mode) noexcept;
 
-} // namespace lcf::win::platform
+} // namespace lcf::win::details::platform

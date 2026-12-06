@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace lcf::win::platform::win32_detail {
+namespace lcf::win::details::platform::win32_detail {
 
 consteval std::array<KeyCode, 128> make_normal_scancode_table() noexcept
 {
@@ -112,4 +112,4 @@ inline KeyModFlags query_key_mods() noexcept
     return mods;
 }
 
-} // namespace lcf::win::platform::win32_detail
+} // namespace lcf::win::details::platform::win32_detail

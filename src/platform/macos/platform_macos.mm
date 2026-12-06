@@ -16,7 +16,7 @@
 #include <new>
 #include <span>
 
-namespace lcf::win::platform::macos_detail {
+namespace lcf::win::details::platform::macos_detail {
 
 using clock_t = std::chrono::steady_clock;
 
@@ -25,18 +25,18 @@ inline constexpr short k_wake_event_subtype = 0x4C43;
 struct CocoaDisplayData;
 struct CocoaWindowData;
 
-} // namespace lcf::win::platform::macos_detail
+} // namespace lcf::win::details::platform::macos_detail
 
 @interface LCFWindowDelegate : NSObject<NSWindowDelegate>
-@property (nonatomic, assign) lcf::win::platform::macos_detail::CocoaWindowData * windowData;
+@property (nonatomic, assign) lcf::win::details::platform::macos_detail::CocoaWindowData * windowData;
 @end
 
 @interface LCFMetalView : NSView
-@property (nonatomic, assign) lcf::win::platform::macos_detail::CocoaWindowData * windowData;
+@property (nonatomic, assign) lcf::win::details::platform::macos_detail::CocoaWindowData * windowData;
 @property (nonatomic, strong) NSTrackingArea * trackingArea;
 @end
 
-namespace lcf::win::platform::macos_detail {
+namespace lcf::win::details::platform::macos_detail {
 
 struct CocoaDisplayData
 {
@@ -48,7 +48,7 @@ struct CocoaDisplayData
 
 struct CocoaWindowData
 {
-    CocoaDisplayData * m_disp = nullptr;
+    CocoaDisplayData * m_display_p = nullptr;
     NSWindow * m_ns_window = nil;
     LCFMetalView * m_view = nil;
     LCFWindowDelegate * m_delegate = nil;
@@ -61,6 +61,7 @@ struct CocoaWindowData
 
     NSRect m_saved_frame {};
     NSWindowStyleMask m_saved_style = 0;
+    win::platform::WindowOptions::FullscreenStyle m_fullscreen_style = win::platform::WindowOptions::FullscreenStyle::eBorderless;
     bool m_has_saved_frame = false;
     bool m_resizable = true;
     bool m_borderless = false;
@@ -178,8 +179,8 @@ void warp_cursor_to_window_center(const CocoaWindowData & win) noexcept
 
 void sync_cursor_capture(CocoaWindowData & win) noexcept
 {
-    if (not win.m_disp) { return; }
-    auto & d = *win.m_disp;
+    if (not win.m_display_p) { return; }
+    auto & d = *win.m_display_p;
     const bool active = win.m_state.m_focused and win.m_state.m_visible and not win.m_state.m_minimized;
     const CursorMode mode = win.m_state.m_cursor_mode;
     const bool need_hide = active and (mode == CursorMode::eHidden or mode == CursorMode::eLocked);
@@ -280,7 +281,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     emit_event(win, PointerMoveEvent {.m_x = x, .m_y = y, .m_delta_x = dx, .m_delta_y = dy, .m_buttons = win.m_mouse_buttons});
 }
 
-} // namespace lcf::win::platform::macos_detail
+} // namespace lcf::win::details::platform::macos_detail
 
 @implementation LCFWindowDelegate
 
@@ -290,8 +291,8 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (win) {
         win->m_state.m_close_requested = true;
-        lcf::win::platform::macos_detail::publish_state(*win);
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::CloseRequestedEvent {});
+        lcf::win::details::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::CloseRequestedEvent {});
     }
     return NO;
 }
@@ -302,19 +303,19 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     const auto prev_px = win->m_state.m_pixel_size;
-    lcf::win::platform::macos_detail::sync_metal_layer_geometry(*win);
+    lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
     if (win->m_state.m_pixel_size != prev_px) {
         ++win->m_state.m_resize_epoch;
-        lcf::win::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::publish_state(*win);
         const lcf::win::ResizeEvent rev {
             .m_pixel_size = win->m_state.m_pixel_size,
             .m_logical_size = win->m_state.m_logical_size,
             .m_epoch = win->m_state.m_resize_epoch,
         };
-        lcf::win::platform::macos_detail::emit_event(*win, rev);
+        lcf::win::details::platform::macos_detail::emit_event(*win, rev);
         if ([win->m_ns_window inLiveResize]) { win->m_host.notifyLiveResize(win->m_id, rev); }
     } else {
-        lcf::win::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::publish_state(*win);
     }
 }
 
@@ -323,11 +324,11 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
-    const auto pos = lcf::win::platform::macos_detail::cocoa_rect_to_top_left_pos(win->m_ns_window.frame);
+    const auto pos = lcf::win::details::platform::macos_detail::cocoa_rect_to_top_left_pos(win->m_ns_window.frame);
     if (pos != win->m_state.m_position) {
         win->m_state.m_position = pos;
-        lcf::win::platform::macos_detail::publish_state(*win);
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::MoveEvent {.m_position = pos});
+        lcf::win::details::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::MoveEvent {.m_position = pos});
     }
 }
 
@@ -338,9 +339,9 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     if (not win) { return; }
     if (not win->m_state.m_focused) {
         win->m_state.m_focused = true;
-        lcf::win::platform::macos_detail::publish_state(*win);
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::FocusGainedEvent {});
-        lcf::win::platform::macos_detail::sync_cursor_capture(*win);
+        lcf::win::details::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::FocusGainedEvent {});
+        lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
     }
 }
 
@@ -352,9 +353,9 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     win->m_mouse_buttons = lcf::win::MouseButtonFlags::eNone;
     if (win->m_state.m_focused) {
         win->m_state.m_focused = false;
-        lcf::win::platform::macos_detail::publish_state(*win);
-        lcf::win::platform::macos_detail::sync_cursor_capture(*win);
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::FocusLostEvent {});
+        lcf::win::details::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::FocusLostEvent {});
     }
 }
 
@@ -364,9 +365,9 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     win->m_state.m_minimized = true;
-    lcf::win::platform::macos_detail::publish_state(*win);
-    lcf::win::platform::macos_detail::sync_cursor_capture(*win);
-    lcf::win::platform::macos_detail::emit_event(*win, lcf::win::MinimizedEvent {});
+    lcf::win::details::platform::macos_detail::publish_state(*win);
+    lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
+    lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::MinimizedEvent {});
 }
 
 - (void)windowDidDeminiaturize:(NSNotification *)notification
@@ -375,9 +376,29 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     win->m_state.m_minimized = false;
-    lcf::win::platform::macos_detail::publish_state(*win);
-    lcf::win::platform::macos_detail::sync_cursor_capture(*win);
-    lcf::win::platform::macos_detail::emit_event(*win, lcf::win::RestoredEvent {});
+    lcf::win::details::platform::macos_detail::publish_state(*win);
+    lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
+    lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::RestoredEvent {});
+}
+
+- (void)windowDidEnterFullScreen:(NSNotification *)notification
+{
+    (void)notification;
+    auto * win = self.windowData;
+    if (not win) { return; }
+    win->m_state.m_fullscreen = true;
+    lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
+    lcf::win::details::platform::macos_detail::publish_state(*win);
+}
+
+- (void)windowDidExitFullScreen:(NSNotification *)notification
+{
+    (void)notification;
+    auto * win = self.windowData;
+    if (not win) { return; }
+    win->m_state.m_fullscreen = false;
+    lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
+    lcf::win::details::platform::macos_detail::publish_state(*win);
 }
 
 @end
@@ -405,10 +426,10 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     const auto prev_scale = win->m_state.m_scale;
-    lcf::win::platform::macos_detail::sync_metal_layer_geometry(*win);
+    lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
     if (win->m_state.m_scale != prev_scale) {
-        lcf::win::platform::macos_detail::publish_state(*win);
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::DpiChangedEvent {
+        lcf::win::details::platform::macos_detail::publish_state(*win);
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::DpiChangedEvent {
             .m_scale = win->m_state.m_scale,
             .m_pixel_size = win->m_state.m_pixel_size,
             .m_logical_size = win->m_state.m_logical_size,
@@ -421,12 +442,12 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     const std::uint16_t kc = event.keyCode;
-    const auto key = lcf::win::platform::macos_detail::macos_keycode_to_key_code(kc);
-    const auto mods = lcf::win::platform::macos_detail::translate_cocoa_mods(event.modifierFlags);
+    const auto key = lcf::win::details::platform::macos_detail::macos_keycode_to_key_code(kc);
+    const auto mods = lcf::win::details::platform::macos_detail::translate_cocoa_mods(event.modifierFlags);
     if (event.isARepeat) {
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::KeyRepeatEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::KeyRepeatEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
     } else {
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::KeyPressedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::KeyPressedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
     }
 }
 
@@ -435,10 +456,10 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     const std::uint16_t kc = event.keyCode;
-    lcf::win::platform::macos_detail::emit_event(*win, lcf::win::KeyReleasedEvent {
+    lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::KeyReleasedEvent {
         .m_native_scancode = kc,
-        .m_key = lcf::win::platform::macos_detail::macos_keycode_to_key_code(kc),
-        .m_mods = lcf::win::platform::macos_detail::translate_cocoa_mods(event.modifierFlags),
+        .m_key = lcf::win::details::platform::macos_detail::macos_keycode_to_key_code(kc),
+        .m_mods = lcf::win::details::platform::macos_detail::translate_cocoa_mods(event.modifierFlags),
     });
 }
 
@@ -447,7 +468,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     const std::uint16_t kc = event.keyCode;
-    const auto key = lcf::win::platform::macos_detail::macos_keycode_to_key_code(kc);
+    const auto key = lcf::win::details::platform::macos_detail::macos_keycode_to_key_code(kc);
     const NSEventModifierFlags flags = event.modifierFlags;
     bool pressed = false;
     switch (kc) {
@@ -462,11 +483,11 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
         case 0x39: { pressed = (flags & NSEventModifierFlagCapsLock) != 0; } break;
         default: { return; }
     }
-    const auto mods = lcf::win::platform::macos_detail::translate_cocoa_mods(flags);
+    const auto mods = lcf::win::details::platform::macos_detail::translate_cocoa_mods(flags);
     if (pressed) {
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::KeyPressedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::KeyPressedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
     } else {
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::KeyReleasedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::KeyReleasedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
     }
 }
 
@@ -476,7 +497,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     win->m_has_last_mouse = false;
-    lcf::win::platform::macos_detail::emit_event(*win, lcf::win::PointerEnterEvent {});
+    lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::PointerEnterEvent {});
 }
 
 - (void)mouseExited:(NSEvent *)event
@@ -485,26 +506,26 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     auto * win = self.windowData;
     if (not win) { return; }
     win->m_has_last_mouse = false;
-    lcf::win::platform::macos_detail::emit_event(*win, lcf::win::PointerLeaveEvent {});
+    lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::PointerLeaveEvent {});
 }
 
-- (void)mouseMoved:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
-- (void)mouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
-- (void)rightMouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
-- (void)otherMouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
+- (void)mouseMoved:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
+- (void)mouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
+- (void)rightMouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
+- (void)otherMouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
 
-- (void)mouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eLeft, true); } }
-- (void)mouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eLeft, false); } }
-- (void)rightMouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eRight, true); } }
-- (void)rightMouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eRight, false); } }
+- (void)mouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eLeft, true); } }
+- (void)mouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eLeft, false); } }
+- (void)rightMouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eRight, true); } }
+- (void)rightMouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eRight, false); } }
 
 - (void)otherMouseDown:(NSEvent *)event
 {
     if (not self.windowData) { return; }
     switch (event.buttonNumber) {
-        case 2: { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eMiddle, true); } break;
-        case 3: { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX1, true); } break;
-        case 4: { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX2, true); } break;
+        case 2: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eMiddle, true); } break;
+        case 3: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX1, true); } break;
+        case 4: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX2, true); } break;
         default: break;
     }
 }
@@ -513,9 +534,9 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
 {
     if (not self.windowData) { return; }
     switch (event.buttonNumber) {
-        case 2: { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eMiddle, false); } break;
-        case 3: { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX1, false); } break;
-        case 4: { lcf::win::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX2, false); } break;
+        case 2: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eMiddle, false); } break;
+        case 3: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX1, false); } break;
+        case 4: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX2, false); } break;
         default: break;
     }
 }
@@ -528,10 +549,10 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     const float dx = static_cast<float>(precise ? event.scrollingDeltaX : event.deltaX);
     const float dy = static_cast<float>(precise ? event.scrollingDeltaY : event.deltaY);
     if (dx != 0.0f or dy != 0.0f) {
-        lcf::win::platform::macos_detail::emit_event(*win, lcf::win::MouseScrollEvent {
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::MouseScrollEvent {
             .m_delta_x = dx,
             .m_delta_y = dy,
-            .m_mods = lcf::win::platform::macos_detail::translate_cocoa_mods(event.modifierFlags),
+            .m_mods = lcf::win::details::platform::macos_detail::translate_cocoa_mods(event.modifierFlags),
             .m_mode = precise ? lcf::win::ScrollMode::ePixels : lcf::win::ScrollMode::eLines,
         });
     }
@@ -539,13 +560,13 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
 
 @end
 
-namespace lcf::win::platform {
+namespace lcf::win::details::platform {
 
 using namespace macos_detail;
 
 BackendKind backend_kind(const PlatformDisplayStorage &) noexcept { return BackendKind::eCocoa; }
 
-std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host) noexcept
+std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept
 {
     @autoreleasepool {
         // macOS AppKit requires UI/event-pump ownership on Thread 0.
@@ -553,8 +574,18 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host)
         auto * d = ::new (storage.m_bytes) CocoaDisplayData {};
         d->m_host = host;
         [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        if (not [NSApp isRunning]) { [NSApp finishLaunching]; }
+        using Policy = win::platform::DisplayOptions::ActivationPolicy;
+        switch (options.getActivationPolicy()) {
+            case Policy::eRegular: {
+                [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+                if (not [NSApp isRunning]) { [NSApp finishLaunching]; }
+            } break;
+            case Policy::eAccessory: {
+                [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+                if (not [NSApp isRunning]) { [NSApp finishLaunching]; }
+            } break;
+            case Policy::eRespectExisting: break;
+        }
         d->m_initialized = true;
         return {};
     }
@@ -732,7 +763,7 @@ std::error_code window_create(
         if (not ns_win) { return make_error_code(errc::window_creation_failed); }
 
         auto * win = ::new (win_storage.m_bytes) CocoaWindowData {};
-        win->m_disp = &d;
+        win->m_display_p = &d;
         win->m_ns_window = ns_win;
         win->m_host = host;
         win->m_slot_index = slot_index;
@@ -740,6 +771,10 @@ std::error_code window_create(
         win->m_resizable = resizable;
         win->m_borderless = borderless;
         win->m_high_dpi = high_dpi;
+        win->m_fullscreen_style = info.getPlatformOptions().getFullscreenStyle();
+        if (win->m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
+            [ns_win setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
+        }
 
         LCFMetalView * view = [[LCFMetalView alloc] initWithFrame:content_rect];
         view.windowData = win;
@@ -899,6 +934,12 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
         const bool want_fs = (mode == WindowMode::eBorderlessFullscreen);
         if (want_fs == win.m_state.m_fullscreen) { return {}; }
+        if (win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
+            [win.m_ns_window toggleFullScreen:nil];
+            win.m_state.m_fullscreen = want_fs;
+            publish_state(win);
+            return {};
+        }
         if (want_fs) {
             win.m_saved_frame = win.m_ns_window.frame;
             win.m_saved_style = win.m_ns_window.styleMask;
@@ -960,4 +1001,4 @@ std::error_code window_set_cursor_mode(PlatformDisplayStorage &, PlatformWindowS
     }
 }
 
-} // namespace lcf::win::platform
+} // namespace lcf::win::details::platform

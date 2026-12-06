@@ -16,7 +16,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
-namespace lcf::win::platform::linux_detail {
+namespace lcf::win::details::platform::linux_detail {
 
 using clock_t = std::chrono::steady_clock;
 
@@ -24,8 +24,8 @@ inline constexpr std::size_t k_linux_backend_storage_bytes = k_platform_display_
 
 struct alignas(16) LinuxDisplayStorage
 {
-    BackendKind m_kind = BackendKind::eUnknown;
-    alignas(16) std::byte m_backend[k_linux_backend_storage_bytes] {};
+    BackendKind m_backend_kind = BackendKind::eUnknown;
+    alignas(16) std::byte m_backend_storage[k_linux_backend_storage_bytes] {};
 };
 
 static_assert(sizeof(LinuxDisplayStorage) <= sizeof(PlatformDisplayStorage));
@@ -123,4 +123,4 @@ inline LogicalSize resolve_initial_logical_size(const WindowCreateInfo & info, c
     return info.getLogicalSize();
 }
 
-} // namespace lcf::win::platform::linux_detail
+} // namespace lcf::win::details::platform::linux_detail

@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace lcf::win::platform::linux_xcb::abi {
+namespace lcf::win::details::platform::linux_xcb::abi {
 
 struct xcb_connection_t;
 struct xcb_extension_t;
@@ -428,6 +428,7 @@ inline constexpr xcb_atom_t k_xcb_atom_string = 31u;
 inline constexpr xcb_atom_t k_xcb_atom_wm_name = 39u;
 inline constexpr xcb_atom_t k_xcb_atom_wm_normal_hints = 40u;
 inline constexpr xcb_atom_t k_xcb_atom_wm_size_hints = 41u;
+inline constexpr xcb_atom_t k_xcb_atom_wm_class = 67u;
 
 inline constexpr std::uint32_t k_xcb_cw_back_pixel = 1u << 1;
 inline constexpr std::uint32_t k_xcb_cw_event_mask = 1u << 11;
@@ -558,4 +559,4 @@ struct XcbApi
 
 const XcbApi & load_xcb_api() noexcept;
 
-} // namespace lcf::win::platform::linux_xcb::abi
+} // namespace lcf::win::details::platform::linux_xcb::abi

@@ -5,7 +5,7 @@
 #include <array>
 #include <cstdint>
 
-namespace lcf::win::platform::macos_detail {
+namespace lcf::win::details::platform::macos_detail {
 
 // macOS ANSI virtual keycodes (matching HIToolbox/Events.h kVK_* without linking Carbon).
 consteval std::array<KeyCode, 128> make_macos_key_table() noexcept
@@ -61,4 +61,4 @@ constexpr KeyCode macos_keycode_to_key_code(std::uint16_t keycode) noexcept
     return keycode < k_macos_key_table.size() ? k_macos_key_table[keycode] : KeyCode::eUnknown;
 }
 
-} // namespace lcf::win::platform::macos_detail
+} // namespace lcf::win::details::platform::macos_detail

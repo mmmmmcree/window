@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace lcf::win::platform {
+namespace lcf::win::details::platform {
 
 void DisplayHost::pushEvent(const Event & event) const noexcept { if (m_impl_p) { m_impl_p->pushEvent(event); } }
 void DisplayHost::notifyLiveResize(WindowId id, const ResizeEvent & event) const noexcept { if (m_impl_p) { m_impl_p->notifyLiveResize(id, event); } }
@@ -23,7 +23,7 @@ std::size_t DisplayHost::getMaxWindowCount() const noexcept { return m_impl_p ? 
 bool DisplayHost::consumeWakeFlag() const noexcept { return m_impl_p and m_impl_p->consumeWakeFlag(); }
 bool DisplayHost::isWakeFlagSet() const noexcept { return m_impl_p and m_impl_p->isWakeFlagSet(); }
 
-} // namespace lcf::win::platform
+} // namespace lcf::win::details::platform
 
 namespace lcf::win {
 
@@ -50,7 +50,7 @@ std::expected<std::shared_ptr<DisplayImpl>, std::error_code> create_display_impl
         impl_sp = std::allocate_shared<DisplayImpl>(alloc, tag, options, *resource_p);
     } catch (const std::bad_alloc &) { return std::unexpected(make_error_code(errc::out_of_memory)); }
     catch (...) { return std::unexpected(make_error_code(errc::unexpected_exception)); }
-    if (const auto ec = platform::display_init(impl_sp->m_platform, impl_sp->host())) {
+    if (const auto ec = platform::display_init(impl_sp->m_platform_display_storage, impl_sp->host(), options.getPlatformOptions())) {
         impl_sp->m_is_shutdown.store(true, std::memory_order_release);
         return std::unexpected(ec);
     }
@@ -95,7 +95,7 @@ DisplayCore & DisplayCore::operator=(DisplayCore && other) noexcept
     return *this;
 }
 
-BackendKind DisplayCore::getBackendKind() const noexcept { return m_impl_sp ? platform::backend_kind(m_impl_sp->m_platform) : BackendKind::eUnknown; }
+BackendKind DisplayCore::getBackendKind() const noexcept { return m_impl_sp ? platform::backend_kind(m_impl_sp->m_platform_display_storage) : BackendKind::eUnknown; }
 bool DisplayCore::isOwnerThread() const noexcept { return m_impl_sp and m_impl_sp->isOwnerThread(); }
 std::size_t DisplayCore::getActiveWindowCount() const noexcept { return m_impl_sp ? m_impl_sp->m_active_window_count.load(std::memory_order_relaxed) : 0u; }
 std::size_t DisplayCore::getMaxWindowCount() const noexcept { return m_impl_sp ? m_impl_sp->m_slots.size() : 0u; }
@@ -104,25 +104,25 @@ std::expected<DisplayInfo, std::error_code> DisplayCore::getPrimaryDisplay() con
 {
     if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
     if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
-    return platform::get_primary_display(m_impl_sp->m_platform);
+    return platform::get_primary_display(m_impl_sp->m_platform_display_storage);
 }
 
 std::size_t DisplayCore::getDisplayCount() const noexcept
 {
-    return (m_impl_sp and m_impl_sp->isOwnerThread()) ? platform::get_display_count(m_impl_sp->m_platform) : 0u;
+    return (m_impl_sp and m_impl_sp->isOwnerThread()) ? platform::get_display_count(m_impl_sp->m_platform_display_storage) : 0u;
 }
 
 std::expected<DisplayInfo, std::error_code> DisplayCore::getDisplay(std::size_t index) const noexcept
 {
     if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
     if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
-    return platform::get_display(m_impl_sp->m_platform, index);
+    return platform::get_display(m_impl_sp->m_platform_display_storage, index);
 }
 
 std::span<DisplayInfo> DisplayCore::queryDisplays(std::span<DisplayInfo> out) const noexcept
 {
     if (not m_impl_sp or not m_impl_sp->isOwnerThread() or out.empty()) { return {}; }
-    return platform::query_displays(m_impl_sp->m_platform, out);
+    return platform::query_displays(m_impl_sp->m_platform_display_storage, out);
 }
 
 std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowCreateInfo & info) noexcept
@@ -149,7 +149,7 @@ std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowCre
     WindowStateSnapshot initial_state {};
     // Publish id before platform create so synchronous OS messages during CreateWindowExW resolve this slot.
     slot.m_active_id.store(id, std::memory_order_release);
-    if (const auto ec = platform::window_create(m_impl_sp->m_platform, slot.m_platform, m_impl_sp->host(), slot_index, id, info, handle, initial_state)) {
+    if (const auto ec = platform::window_create(m_impl_sp->m_platform_display_storage, slot.m_platform_window_storage, m_impl_sp->host(), slot_index, id, info, handle, initial_state)) {
         slot.m_active_id.store(WindowId::eInvalid, std::memory_order_release);
         slot.m_state.reset();
         return std::unexpected(ec);
@@ -164,33 +164,33 @@ StepReport DisplayCore::driveOne() noexcept
 {
     if (not m_impl_sp) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
     if (not m_impl_sp->isOwnerThread()) { return StepReport::make_from_error_code(make_error_code(errc::wrong_thread)); }
-    return platform::drive_one(m_impl_sp->m_platform, m_impl_sp->host());
+    return platform::drive_one(m_impl_sp->m_platform_display_storage, m_impl_sp->host());
 }
 
 StepReport DisplayCore::pumpEvents(std::size_t max_count) noexcept
 {
     if (not m_impl_sp) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
     if (not m_impl_sp->isOwnerThread()) { return StepReport::make_from_error_code(make_error_code(errc::wrong_thread)); }
-    return platform::pump_events(m_impl_sp->m_platform, m_impl_sp->host(), max_count);
+    return platform::pump_events(m_impl_sp->m_platform_display_storage, m_impl_sp->host(), max_count);
 }
 
 std::error_code DisplayCore::waitUntil(clock_t::time_point deadline) noexcept
 {
     if (not m_impl_sp) { return make_error_code(errc::platform_init_failed); }
     if (not m_impl_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
-    return platform::wait_until(m_impl_sp->m_platform, m_impl_sp->host(), deadline);
+    return platform::wait_until(m_impl_sp->m_platform_display_storage, m_impl_sp->host(), deadline);
 }
 
 bool DisplayCore::canWait() const noexcept
 {
     if (not m_impl_sp or not m_impl_sp->isOwnerThread()) { return true; }
-    return not m_impl_sp->isWakeFlagSet() and not platform::has_pending_os_events(m_impl_sp->m_platform);
+    return not m_impl_sp->isWakeFlagSet() and not platform::has_pending_os_events(m_impl_sp->m_platform_display_storage);
 }
 
 void DisplayCore::wake() noexcept
 {
     if (not m_impl_sp or m_impl_sp->m_is_shutdown.load(std::memory_order_acquire)) { return; }
-    if (not m_impl_sp->m_wake_pending.exchange(true, std::memory_order_acq_rel)) { platform::wake(m_impl_sp->m_platform); }
+    if (not m_impl_sp->m_wake_pending.exchange(true, std::memory_order_acq_rel)) { platform::wake(m_impl_sp->m_platform_display_storage); }
 }
 
 void DisplayCore::setWakeTarget(AnyWakeableRef wake_target) noexcept

@@ -21,7 +21,7 @@
 #include <ranges>
 #include <string_view>
 
-namespace lcf::win::platform::win32_detail {
+namespace lcf::win::details::platform::win32_detail {
 
 namespace stdr = std::ranges;
 using clock_t = std::chrono::steady_clock;
@@ -237,4 +237,4 @@ inline void refresh_client_geometry(Win32WindowData & win) noexcept
 
 LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept;
 
-} // namespace lcf::win::platform::win32_detail
+} // namespace lcf::win::details::platform::win32_detail
