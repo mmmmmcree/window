@@ -1,9 +1,21 @@
 #pragma once
 
+#include <window/AnyWakeableRef.h>
+#include <window/WindowEvent.h>
+#include <window/WindowHandle.h>
+#include <window/config/macros.h>
+#include <window/core/Display.h>
+#include <window/core/Window.h>
+#include <window/core/error.h>
+#include <window/declarations/concepts.h>
+#include <window/declarations/enums.h>
+#include <window/declarations/structs.h>
 #include <window/export.h>
+#include <window/options.h>
 
-namespace lcf::window {
+LCF_WINDOW_EXPORT
+namespace lcf::win {
 
 LCF_WINDOW_API int version() noexcept;
 
-} // namespace lcf::window
+} // namespace lcf::win
