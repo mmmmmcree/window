@@ -27,6 +27,9 @@ struct CocoaWindowData;
 
 } // namespace lcf::win::details::platform::macos_detail
 
+@interface LCFWindow : NSWindow
+@end
+
 @interface LCFWindowDelegate : NSObject<NSWindowDelegate>
 @property (nonatomic, assign) lcf::win::details::platform::macos_detail::CocoaWindowData * windowData;
 @end
@@ -44,6 +47,7 @@ struct CocoaDisplayData
     bool m_initialized = false;
     bool m_cursor_hidden = false;
     bool m_mouse_disassociated = false;
+    bool m_borderless_fs_presentation = false;
 };
 
 struct CocoaWindowData
@@ -227,6 +231,35 @@ NSWindowStyleMask compute_window_style(bool borderless, bool resizable) noexcept
     return style;
 }
 
+void sync_presentation_options(CocoaWindowData & win) noexcept
+{
+    if (not win.m_display_p) { return; }
+    auto & d = *win.m_display_p;
+    const bool want_hide = win.m_state.m_fullscreen
+        and win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eBorderless
+        and win.m_state.m_visible
+        and win.m_state.m_focused;
+    if (want_hide and not d.m_borderless_fs_presentation) {
+        [NSApp setPresentationOptions:NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar];
+        d.m_borderless_fs_presentation = true;
+    } else if (not want_hide and d.m_borderless_fs_presentation) {
+        [NSApp setPresentationOptions:NSApplicationPresentationDefault];
+        d.m_borderless_fs_presentation = false;
+    }
+}
+
+void apply_style_mask(CocoaWindowData & win, NSWindowStyleMask mask) noexcept
+{
+    NSString * saved_title = [win.m_ns_window.title copy];
+    const BOOL was_key = [win.m_ns_window isKeyWindow];
+    [win.m_ns_window setStyleMask:mask];
+    if (saved_title) { [win.m_ns_window setTitle:saved_title]; }
+    if (was_key or win.m_state.m_visible) {
+        [win.m_ns_window makeFirstResponder:win.m_view];
+        if (was_key) { [win.m_ns_window makeKeyAndOrderFront:nil]; }
+    }
+}
+
 void handle_mouse_button_event(CocoaWindowData & win, NSEvent * event, MouseButton button, bool pressed) noexcept
 {
     const MouseButtonFlags bit = to_mouse_button_flag(button);
@@ -283,6 +316,17 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
 
 } // namespace lcf::win::details::platform::macos_detail
 
+@implementation LCFWindow
+
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen
+{
+    return (self.styleMask == NSWindowStyleMaskBorderless) ? frameRect : [super constrainFrameRect:frameRect toScreen:screen];
+}
+
+@end
+
 @implementation LCFWindowDelegate
 
 - (BOOL)windowShouldClose:(NSWindow *)sender
@@ -337,8 +381,17 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
+    if (win->m_view and win->m_ns_window.firstResponder != win->m_view) {
+        [win->m_ns_window makeFirstResponder:win->m_view];
+    }
     if (not win->m_state.m_focused) {
         win->m_state.m_focused = true;
+        lcf::win::details::platform::macos_detail::sync_presentation_options(*win);
+        if (win->m_state.m_fullscreen and win->m_fullscreen_style == lcf::win::platform::WindowOptions::FullscreenStyle::eBorderless) {
+            if (NSScreen * screen = win->m_ns_window.screen ?: [NSScreen mainScreen]) {
+                if (not NSEqualRects(win->m_ns_window.frame, screen.frame)) { [win->m_ns_window setFrame:screen.frame display:YES]; }
+            }
+        }
         lcf::win::details::platform::macos_detail::publish_state(*win);
         lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::FocusGainedEvent {});
         lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
@@ -353,6 +406,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     win->m_mouse_buttons = lcf::win::MouseButtonFlags::eNone;
     if (win->m_state.m_focused) {
         win->m_state.m_focused = false;
+        lcf::win::details::platform::macos_detail::sync_presentation_options(*win);
         lcf::win::details::platform::macos_detail::publish_state(*win);
         lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
         lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::FocusLostEvent {});
@@ -597,6 +651,10 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost) noexcept
         auto & d = as_disp(storage);
         set_mouse_disassociated(d, false);
         set_cursor_hidden(d, false);
+        if (d.m_borderless_fs_presentation) {
+            [NSApp setPresentationOptions:NSApplicationPresentationDefault];
+            d.m_borderless_fs_presentation = false;
+        }
         d.m_initialized = false;
         d.~CocoaDisplayData();
     }
@@ -756,10 +814,10 @@ std::error_code window_create(
 
         const NSWindowStyleMask style = compute_window_style(borderless, resizable);
         NSRect content_rect = NSMakeRect(0, 0, logical_size.m_width, logical_size.m_height);
-        NSWindow * ns_win = [[NSWindow alloc] initWithContentRect:content_rect
-                                                        styleMask:style
-                                                          backing:NSBackingStoreBuffered
-                                                            defer:NO];
+        LCFWindow * ns_win = [[LCFWindow alloc] initWithContentRect:content_rect
+                                                          styleMask:style
+                                                            backing:NSBackingStoreBuffered
+                                                              defer:NO];
         if (not ns_win) { return make_error_code(errc::window_creation_failed); }
 
         auto * win = ::new (win_storage.m_bytes) CocoaWindowData {};
@@ -788,6 +846,7 @@ std::error_code window_create(
         win->m_delegate = delegate;
 
         [ns_win setContentView:view];
+        [ns_win makeFirstResponder:view];
         [ns_win setDelegate:delegate];
         [ns_win setAcceptsMouseMovedEvents:YES];
         [ns_win setReleasedWhenClosed:NO];
@@ -819,8 +878,13 @@ std::error_code window_create(
                 win->m_state.m_minimized = true;
             } else {
                 [ns_win makeKeyAndOrderFront:nil];
+                [ns_win makeFirstResponder:view];
                 [NSApp activateIgnoringOtherApps:YES];
                 win->m_state.m_focused = [ns_win isKeyWindow];
+                sync_presentation_options(*win);
+                if (win->m_state.m_fullscreen and win->m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eBorderless) {
+                    if (NSScreen * screen = ns_win.screen ?: [NSScreen mainScreen]) { [ns_win setFrame:screen.frame display:YES]; }
+                }
             }
         }
 
@@ -841,10 +905,13 @@ void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storag
 {
     @autoreleasepool {
         auto & win = as_win(win_storage);
+        win.m_state.m_fullscreen = false;
+        win.m_state.m_visible = false;
         if (win.m_state.m_focused) {
             win.m_state.m_focused = false;
             sync_cursor_capture(win);
         }
+        sync_presentation_options(win);
         if (win.m_view) { win.m_view.windowData = nullptr; }
         if (win.m_delegate) { win.m_delegate.windowData = nullptr; }
         if (win.m_ns_window) {
@@ -862,7 +929,9 @@ std::error_code window_show(PlatformDisplayStorage &, PlatformWindowStorage & wi
         auto & win = as_win(win_storage);
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
         [win.m_ns_window makeKeyAndOrderFront:nil];
+        [win.m_ns_window makeFirstResponder:win.m_view];
         win.m_state.m_visible = true;
+        sync_presentation_options(win);
         publish_state(win);
         return {};
     }
@@ -875,6 +944,7 @@ std::error_code window_hide(PlatformDisplayStorage &, PlatformWindowStorage & wi
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
         [win.m_ns_window orderOut:nil];
         win.m_state.m_visible = false;
+        sync_presentation_options(win);
         publish_state(win);
         sync_cursor_capture(win);
         return {};
@@ -888,6 +958,7 @@ std::error_code window_focus(PlatformDisplayStorage &, PlatformWindowStorage & w
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
         [NSApp activateIgnoringOtherApps:YES];
         [win.m_ns_window makeKeyAndOrderFront:nil];
+        [win.m_ns_window makeFirstResponder:win.m_view];
         return {};
     }
 }
@@ -945,15 +1016,16 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
             win.m_saved_style = win.m_ns_window.styleMask;
             win.m_has_saved_frame = true;
             NSScreen * screen = win.m_ns_window.screen ?: [NSScreen mainScreen];
-            [win.m_ns_window setStyleMask:NSWindowStyleMaskBorderless];
-            [win.m_ns_window setLevel:NSMainMenuWindowLevel + 1];
-            if (screen) { [win.m_ns_window setFrame:screen.frame display:YES]; }
             win.m_state.m_fullscreen = true;
+            // Hide Dock and menu bar before setFrame so AppKit does not clamp below the menu bar.
+            sync_presentation_options(win);
+            apply_style_mask(win, NSWindowStyleMaskBorderless);
+            if (screen) { [win.m_ns_window setFrame:screen.frame display:YES]; }
         } else {
-            [win.m_ns_window setLevel:NSNormalWindowLevel];
-            [win.m_ns_window setStyleMask:win.m_has_saved_frame ? win.m_saved_style : compute_window_style(win.m_borderless, win.m_resizable)];
-            if (win.m_has_saved_frame) { [win.m_ns_window setFrame:win.m_saved_frame display:YES]; }
             win.m_state.m_fullscreen = false;
+            sync_presentation_options(win);
+            apply_style_mask(win, win.m_has_saved_frame ? win.m_saved_style : compute_window_style(win.m_borderless, win.m_resizable));
+            if (win.m_has_saved_frame) { [win.m_ns_window setFrame:win.m_saved_frame display:YES]; }
         }
         sync_metal_layer_geometry(win);
         publish_state(win);
@@ -968,7 +1040,7 @@ std::error_code window_set_resizable(PlatformDisplayStorage &, PlatformWindowSto
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
         win.m_resizable = resizable;
         if (not win.m_state.m_fullscreen) {
-            [win.m_ns_window setStyleMask:compute_window_style(win.m_borderless, win.m_resizable)];
+            apply_style_mask(win, compute_window_style(win.m_borderless, win.m_resizable));
         }
         return {};
     }
@@ -981,7 +1053,7 @@ std::error_code window_set_borderless(PlatformDisplayStorage &, PlatformWindowSt
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
         win.m_borderless = borderless;
         if (not win.m_state.m_fullscreen) {
-            [win.m_ns_window setStyleMask:compute_window_style(win.m_borderless, win.m_resizable)];
+            apply_style_mask(win, compute_window_style(win.m_borderless, win.m_resizable));
         }
         return {};
     }
