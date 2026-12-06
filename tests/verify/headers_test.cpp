@@ -93,7 +93,14 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(std::is_aggregate_v<lwin::DisplayInfo>);
     static_assert(std::is_aggregate_v<lwin::WindowStateSnapshot>);
     static_assert(std::is_aggregate_v<lwin::ResizeEvent>);
+    static_assert(std::is_aggregate_v<lwin::KeyPressedEvent>);
+    static_assert(std::is_aggregate_v<lwin::PointerMoveEvent>);
+    static_assert(std::is_aggregate_v<lwin::RawMouseDeltaEvent>);
+    static_assert(std::is_aggregate_v<lwin::MouseButtonPressedEvent>);
     static_assert(std::is_aggregate_v<lwin::Event>);
+    static_assert(sizeof(lwin::KeyPressedEvent) == 8u);
+    static_assert(sizeof(lwin::RawMouseDeltaEvent) == 12u);
+    static_assert(sizeof(lwin::MouseButtonPressedEvent) == 12u);
     static_assert(std::is_enum_v<lwin::WindowId>);
     static_assert(not lwin::is_valid(lwin::WindowId::eInvalid));
     static_assert(stdr::input_range<lwin::EventDrainView>);
@@ -340,6 +347,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     };
 
     PostMessageW(hwnd, WM_KEYDOWN, 'W', make_key_lparam(0x11, false, false));
+    PostMessageW(hwnd, WM_KEYDOWN, 'W', make_key_lparam(0x11, false, true));
     PostMessageW(hwnd, WM_KEYUP, 'W', make_key_lparam(0x11, false, false));
     PostMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, make_key_lparam(0x36, false, false));
     PostMessageW(hwnd, WM_KEYDOWN, VK_CONTROL, make_key_lparam(0x1D, true, false));
@@ -366,7 +374,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     });
     consumer.join();
 
-    bool saw_w_down = false, saw_w_up = false, saw_rshift = false, saw_rctrl = false;
+    bool saw_w_down = false, saw_w_repeat = false, saw_w_up = false, saw_rshift = false, saw_rctrl = false;
     bool saw_lmb_down = false, saw_lmb_up = false, saw_vwheel = false, saw_hwheel = false, saw_close = false;
     int mouse_move_count = 0;
     float move_last_x = 0.0f, move_last_y = 0.0f, move_accum_dx = 0.0f, move_accum_dy = 0.0f;
@@ -374,18 +382,22 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     stdr::for_each(consumed, [&](const lwin::Event & ev) {
         EXPECT_EQ(ev.getWindowId(), win.getId());
         EXPECT_NE(ev.getTimestamp(), lwin::Event::clock_t::time_point {});
-        if (const auto * k = ev.getIf<lwin::KeyEvent>()) {
-            if (k->getKey() == lwin::KeyCode::eW and k->isPressed()) { saw_w_down = true; }
-            if (k->getKey() == lwin::KeyCode::eW and not k->isPressed()) { saw_w_up = true; }
-            if (k->getKey() == lwin::KeyCode::eRightShift and k->isPressed()) { saw_rshift = true; }
-            if (k->getKey() == lwin::KeyCode::eRightControl and k->isPressed()) { saw_rctrl = true; }
-        } else if (const auto * m = ev.getIf<lwin::MouseMoveEvent>()) {
+        if (const auto * k = ev.getIf<lwin::KeyPressedEvent>()) {
+            if (k->getKey() == lwin::KeyCode::eW) { saw_w_down = true; }
+            if (k->getKey() == lwin::KeyCode::eRightShift) { saw_rshift = true; }
+            if (k->getKey() == lwin::KeyCode::eRightControl) { saw_rctrl = true; }
+        } else if (const auto * kr = ev.getIf<lwin::KeyRepeatEvent>()) {
+            if (kr->getKey() == lwin::KeyCode::eW) { saw_w_repeat = true; }
+        } else if (const auto * ku = ev.getIf<lwin::KeyReleasedEvent>()) {
+            if (ku->getKey() == lwin::KeyCode::eW) { saw_w_up = true; }
+        } else if (const auto * m = ev.getIf<lwin::PointerMoveEvent>()) {
             ++mouse_move_count;
             move_last_x = m->getX(); move_last_y = m->getY();
             move_accum_dx = m->getDeltaX(); move_accum_dy = m->getDeltaY();
-        } else if (const auto * b = ev.getIf<lwin::MouseButtonEvent>()) {
-            if (b->getButton() == lwin::MouseButton::eLeft and b->isPressed()) { saw_lmb_down = true; }
-            if (b->getButton() == lwin::MouseButton::eLeft and not b->isPressed()) { saw_lmb_up = true; }
+        } else if (const auto * bd = ev.getIf<lwin::MouseButtonPressedEvent>()) {
+            if (bd->getButton() == lwin::MouseButton::eLeft) { saw_lmb_down = true; }
+        } else if (const auto * bu = ev.getIf<lwin::MouseButtonReleasedEvent>()) {
+            if (bu->getButton() == lwin::MouseButton::eLeft) { saw_lmb_up = true; }
         } else if (const auto * s = ev.getIf<lwin::MouseScrollEvent>()) {
             if (s->getDeltaY() > 0.9f) { saw_vwheel = true; }
             if (s->getDeltaX() < -0.4f) { saw_hwheel = true; }
@@ -395,6 +407,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     });
 
     EXPECT_TRUE(saw_w_down);
+    EXPECT_TRUE(saw_w_repeat);
     EXPECT_TRUE(saw_w_up);
     EXPECT_TRUE(saw_rshift);
     EXPECT_TRUE(saw_rctrl);
@@ -429,9 +442,9 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
         EXPECT_EQ(disp.getDroppedEventCount(), 2u);
 
         std::vector<lwin::KeyCode> keys;
-        for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return e.is<lwin::KeyEvent>(); })) {
+        for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return e.is<lwin::KeyPressedEvent>(); })) {
             EXPECT_EQ(ev.getTimestamp(), lwin::Event::clock_t::time_point {}); // Timestamps disabled by default.
-            keys.push_back(ev.getIf<lwin::KeyEvent>()->getKey());
+            keys.push_back(ev.getIf<lwin::KeyPressedEvent>()->getKey());
         }
         return keys;
     };
@@ -500,8 +513,8 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
 
     std::vector<lwin::KeyCode> partial;
     for (const auto & ev : disp.drainEvents(1)) {
-        ASSERT_TRUE(ev.is<lwin::KeyEvent>());
-        partial.push_back(ev.getIf<lwin::KeyEvent>()->getKey());
+        ASSERT_TRUE(ev.is<lwin::KeyPressedEvent>());
+        partial.push_back(ev.getIf<lwin::KeyPressedEvent>()->getKey());
     }
     ASSERT_EQ(partial.size(), 1u);
     EXPECT_EQ(partial[0], lwin::KeyCode::eC);
@@ -510,9 +523,9 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     std::array<lwin::Event, 8> wrap_buf {};
     const auto remaining = disp.drainEvents(wrap_buf);
     ASSERT_EQ(remaining.size(), 3u);
-    EXPECT_EQ(remaining[0].getIf<lwin::KeyEvent>()->getKey(), lwin::KeyCode::eD);
-    EXPECT_EQ(remaining[1].getIf<lwin::KeyEvent>()->getKey(), lwin::KeyCode::eE);
-    EXPECT_EQ(remaining[2].getIf<lwin::KeyEvent>()->getKey(), lwin::KeyCode::eF);
+    EXPECT_EQ(remaining[0].getIf<lwin::KeyPressedEvent>()->getKey(), lwin::KeyCode::eD);
+    EXPECT_EQ(remaining[1].getIf<lwin::KeyPressedEvent>()->getKey(), lwin::KeyCode::eE);
+    EXPECT_EQ(remaining[2].getIf<lwin::KeyPressedEvent>()->getKey(), lwin::KeyCode::eF);
     EXPECT_TRUE(disp.drainEvents(wrap_buf).empty());
     EXPECT_TRUE(stdr::empty(disp.drainEvents()));
 }

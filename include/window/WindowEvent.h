@@ -13,6 +13,13 @@ LCF_WINDOW_EXPORT
 namespace lcf::win {
 
 struct CloseRequestedEvent {};
+struct FocusGainedEvent {};
+struct FocusLostEvent {};
+struct MinimizedEvent {};
+struct MaximizedEvent {};
+struct RestoredEvent {};
+struct PointerEnterEvent {};
+struct PointerLeaveEvent {};
 
 struct ResizeEvent
 {
@@ -43,74 +50,94 @@ struct DpiChangedEvent
     LogicalSize m_logical_size {};
 };
 
-struct FocusEvent
-{
-    constexpr bool isFocused() const noexcept { return m_focused; }
-
-    bool m_focused = false;
-};
-
-struct MinimizeEvent
-{
-    constexpr bool isMinimized() const noexcept { return m_minimized; }
-
-    bool m_minimized = false;
-};
-
-struct MaximizeEvent
-{
-    constexpr bool isMaximized() const noexcept { return m_maximized; }
-
-    bool m_maximized = false;
-};
-
-struct KeyEvent
+struct KeyPressedEvent
 {
     constexpr KeyCode getKey() const noexcept { return m_key; }
     constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
     constexpr KeyModFlags getMods() const noexcept { return m_mods; }
-    constexpr bool isPressed() const noexcept { return m_pressed; }
-    constexpr bool isRepeat() const noexcept { return m_repeat; }
 
-    KeyCode m_key = KeyCode::eUnknown;
     std::uint32_t m_native_scancode = 0;
+    KeyCode m_key = KeyCode::eUnknown;
     KeyModFlags m_mods = KeyModFlags::eNone;
-    bool m_pressed = false;
-    bool m_repeat = false;
 };
 
-struct MouseMoveEvent
+struct KeyRepeatEvent
+{
+    constexpr KeyCode getKey() const noexcept { return m_key; }
+    constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
+    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+
+    std::uint32_t m_native_scancode = 0;
+    KeyCode m_key = KeyCode::eUnknown;
+    KeyModFlags m_mods = KeyModFlags::eNone;
+};
+
+struct KeyReleasedEvent
+{
+    constexpr KeyCode getKey() const noexcept { return m_key; }
+    constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
+    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+
+    std::uint32_t m_native_scancode = 0;
+    KeyCode m_key = KeyCode::eUnknown;
+    KeyModFlags m_mods = KeyModFlags::eNone;
+};
+
+struct PointerMoveEvent
 {
     constexpr float getX() const noexcept { return m_x; }
     constexpr float getY() const noexcept { return m_y; }
     constexpr float getDeltaX() const noexcept { return m_delta_x; }
     constexpr float getDeltaY() const noexcept { return m_delta_y; }
     constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
-    constexpr bool isRelative() const noexcept { return m_is_relative; }
 
     float m_x = 0.0f;
     float m_y = 0.0f;
-    float m_delta_x = 0.0f; // Raw unaccelerated counts when m_is_relative is true.
+    float m_delta_x = 0.0f;
     float m_delta_y = 0.0f;
     MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
-    bool m_is_relative = false;
 };
 
-struct MouseButtonEvent
+// Unaccelerated hardware relative motion emitted in CursorMode::eLocked (e.g. Win32 Raw Input).
+struct RawMouseDeltaEvent
+{
+    constexpr float getDeltaX() const noexcept { return m_delta_x; }
+    constexpr float getDeltaY() const noexcept { return m_delta_y; }
+    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+
+    float m_delta_x = 0.0f;
+    float m_delta_y = 0.0f;
+    MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
+};
+
+struct MouseButtonPressedEvent
 {
     constexpr MouseButton getButton() const noexcept { return m_button; }
     constexpr float getX() const noexcept { return m_x; }
     constexpr float getY() const noexcept { return m_y; }
     constexpr KeyModFlags getMods() const noexcept { return m_mods; }
     constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
-    constexpr bool isPressed() const noexcept { return m_pressed; }
 
-    MouseButton m_button = MouseButton::eLeft;
     float m_x = 0.0f;
     float m_y = 0.0f;
     KeyModFlags m_mods = KeyModFlags::eNone;
+    MouseButton m_button = MouseButton::eLeft;
     MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
-    bool m_pressed = false;
+};
+
+struct MouseButtonReleasedEvent
+{
+    constexpr MouseButton getButton() const noexcept { return m_button; }
+    constexpr float getX() const noexcept { return m_x; }
+    constexpr float getY() const noexcept { return m_y; }
+    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+
+    float m_x = 0.0f;
+    float m_y = 0.0f;
+    KeyModFlags m_mods = KeyModFlags::eNone;
+    MouseButton m_button = MouseButton::eLeft;
+    MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
 };
 
 struct MouseScrollEvent
@@ -122,15 +149,8 @@ struct MouseScrollEvent
 
     float m_delta_x = 0.0f; // +X = right, +Y = up/forward.
     float m_delta_y = 0.0f;
-    ScrollMode m_mode = ScrollMode::eLines;
     KeyModFlags m_mods = KeyModFlags::eNone;
-};
-
-struct MouseEnterLeaveEvent
-{
-    constexpr bool isEntered() const noexcept { return m_entered; }
-
-    bool m_entered = false;
+    ScrollMode m_mode = ScrollMode::eLines;
 };
 
 struct CursorModeChangedEvent
@@ -145,14 +165,21 @@ using EventPayload = std::variant<
     ResizeEvent,
     MoveEvent,
     DpiChangedEvent,
-    FocusEvent,
-    MinimizeEvent,
-    MaximizeEvent,
-    KeyEvent,
-    MouseMoveEvent,
-    MouseButtonEvent,
+    FocusGainedEvent,
+    FocusLostEvent,
+    MinimizedEvent,
+    MaximizedEvent,
+    RestoredEvent,
+    KeyPressedEvent,
+    KeyRepeatEvent,
+    KeyReleasedEvent,
+    PointerMoveEvent,
+    RawMouseDeltaEvent,
+    MouseButtonPressedEvent,
+    MouseButtonReleasedEvent,
     MouseScrollEvent,
-    MouseEnterLeaveEvent,
+    PointerEnterEvent,
+    PointerLeaveEvent,
     CursorModeChangedEvent>;
 
 struct Event

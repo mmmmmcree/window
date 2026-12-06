@@ -101,13 +101,19 @@ private:
         Event & back = m_ring[last_idx];
         if (back.m_window_id != incoming.m_window_id) { return false; }
         if (m_coalesce_mouse_moves) {
-            if (auto * prev = std::get_if<MouseMoveEvent>(&back.m_payload)) {
-                if (const auto * next = std::get_if<MouseMoveEvent>(&incoming.m_payload);
-                    next and prev->m_is_relative == next->m_is_relative and prev->m_buttons == next->m_buttons) {
+            if (auto * prev = std::get_if<PointerMoveEvent>(&back.m_payload)) {
+                if (const auto * next = std::get_if<PointerMoveEvent>(&incoming.m_payload); next and prev->m_buttons == next->m_buttons) {
                     prev->m_x = next->m_x;
                     prev->m_y = next->m_y;
                     prev->m_delta_x += next->m_delta_x;
                     prev->m_delta_y += next->m_delta_y;
+                    back.m_timestamp = incoming.m_timestamp;
+                    return true;
+                }
+            } else if (auto * prev_raw = std::get_if<RawMouseDeltaEvent>(&back.m_payload)) {
+                if (const auto * next_raw = std::get_if<RawMouseDeltaEvent>(&incoming.m_payload); next_raw and prev_raw->m_buttons == next_raw->m_buttons) {
+                    prev_raw->m_delta_x += next_raw->m_delta_x;
+                    prev_raw->m_delta_y += next_raw->m_delta_y;
                     back.m_timestamp = incoming.m_timestamp;
                     return true;
                 }

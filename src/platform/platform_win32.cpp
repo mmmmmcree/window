@@ -437,10 +437,12 @@ void handle_mouse_button(Win32WindowData & win, MouseButton button, bool pressed
         win.m_mouse_buttons &= ~bit;
         if (win.m_mouse_buttons == MouseButtonFlags::eNone and GetCapture() == win.m_hwnd) { ReleaseCapture(); }
     }
-    emit_event(win, MouseButtonEvent {
-        .m_button = button, .m_x = x, .m_y = y,
-        .m_mods = query_key_mods(), .m_buttons = win.m_mouse_buttons, .m_pressed = pressed,
-    });
+    const KeyModFlags mods = query_key_mods();
+    if (pressed) {
+        emit_event(win, MouseButtonPressedEvent {.m_x = x, .m_y = y, .m_mods = mods, .m_button = button, .m_buttons = win.m_mouse_buttons});
+    } else {
+        emit_event(win, MouseButtonReleasedEvent {.m_x = x, .m_y = y, .m_mods = mods, .m_button = button, .m_buttons = win.m_mouse_buttons});
+    }
 }
 
 void handle_raw_input(Win32WindowData & win, LPARAM lparam) noexcept
@@ -470,10 +472,7 @@ void handle_raw_input(Win32WindowData & win, LPARAM lparam) noexcept
         dy = static_cast<float>(raw->data.mouse.lLastY);
     }
     if (dx != 0.0f or dy != 0.0f) {
-        emit_event(win, MouseMoveEvent {
-            .m_x = win.m_last_mouse_x, .m_y = win.m_last_mouse_y,
-            .m_delta_x = dx, .m_delta_y = dy, .m_buttons = win.m_mouse_buttons, .m_is_relative = true,
-        });
+        emit_event(win, RawMouseDeltaEvent {.m_delta_x = dx, .m_delta_y = dy, .m_buttons = win.m_mouse_buttons});
         recenter_cursor_in_client(win);
     }
 }
@@ -514,8 +513,16 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             const bool size_changed = (win.m_state.m_pixel_size != prev_px);
             if (size_changed) { ++win.m_state.m_resize_epoch; }
             publish_state(win);
-            if (minimized != prev_min) { emit_event(win, MinimizeEvent {.m_minimized = minimized}); sync_cursor_capture(win); }
-            if (maximized != prev_max) { emit_event(win, MaximizeEvent {.m_maximized = maximized}); }
+            if (minimized and not prev_min) {
+                emit_event(win, MinimizedEvent {});
+                sync_cursor_capture(win);
+            } else if (maximized and not prev_max) {
+                emit_event(win, MaximizedEvent {});
+                if (prev_min) { sync_cursor_capture(win); }
+            } else if (not minimized and not maximized and (prev_min or prev_max)) {
+                emit_event(win, RestoredEvent {});
+                if (prev_min) { sync_cursor_capture(win); }
+            }
             if (size_changed) {
                 const ResizeEvent ev {.m_pixel_size = win.m_state.m_pixel_size, .m_logical_size = win.m_state.m_logical_size, .m_epoch = win.m_state.m_resize_epoch};
                 emit_event(win, ev);
@@ -567,7 +574,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case WM_SETFOCUS: {
             win.m_state.m_focused = true;
             publish_state(win);
-            emit_event(win, FocusEvent {.m_focused = true});
+            emit_event(win, FocusGainedEvent {});
             sync_cursor_capture(win);
         } return 0;
         case WM_KILLFOCUS: {
@@ -576,7 +583,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             if (GetCapture() == hwnd) { ReleaseCapture(); }
             publish_state(win);
             sync_cursor_capture(win);
-            emit_event(win, FocusEvent {.m_focused = false});
+            emit_event(win, FocusLostEvent {});
         } return 0;
         case WM_ENTERSIZEMOVE: { win.m_in_size_move = true; sync_cursor_capture(win); } return 0;
         case WM_EXITSIZEMOVE: { win.m_in_size_move = false; sync_cursor_capture(win); } return 0;
@@ -615,7 +622,14 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 const UINT mapped = MapVirtualKeyW(static_cast<UINT>((lparam >> 16) & 0xFF), MAPVK_VSC_TO_VK_EX);
                 key = (mapped == VK_RSHIFT) ? KeyCode::eRightShift : KeyCode::eLeftShift;
             }
-            emit_event(win, KeyEvent {.m_key = key, .m_native_scancode = native_scancode, .m_mods = query_key_mods(), .m_pressed = pressed, .m_repeat = repeat});
+            const KeyModFlags mods = query_key_mods();
+            if (not pressed) {
+                emit_event(win, KeyReleasedEvent {.m_native_scancode = native_scancode, .m_key = key, .m_mods = mods});
+            } else if (repeat) {
+                emit_event(win, KeyRepeatEvent {.m_native_scancode = native_scancode, .m_key = key, .m_mods = mods});
+            } else {
+                emit_event(win, KeyPressedEvent {.m_native_scancode = native_scancode, .m_key = key, .m_mods = mods});
+            }
             // Keep Alt+F4 working while preventing F10 / bare Alt from stalling inside system menu.
             if (msg == WM_SYSKEYDOWN and wparam == VK_F4) { return DefWindowProcW(hwnd, msg, wparam, lparam); }
         } return 0;
@@ -625,7 +639,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 win.m_mouse_inside = true;
                 TRACKMOUSEEVENT tme {.cbSize = sizeof(tme), .dwFlags = TME_LEAVE, .hwndTrack = hwnd, .dwHoverTime = 0};
                 TrackMouseEvent(&tme);
-                emit_event(win, MouseEnterLeaveEvent {.m_entered = true});
+                emit_event(win, PointerEnterEvent {});
             }
             if (win.m_state.m_cursor_mode == CursorMode::eLocked and win.m_state.m_focused and not win.m_in_size_move) { return 0; }
             const float x = static_cast<float>(GET_X_LPARAM(lparam));
@@ -635,12 +649,12 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             win.m_last_mouse_x = x;
             win.m_last_mouse_y = y;
             win.m_has_last_mouse = true;
-            emit_event(win, MouseMoveEvent {.m_x = x, .m_y = y, .m_delta_x = dx, .m_delta_y = dy, .m_buttons = win.m_mouse_buttons, .m_is_relative = false});
+            emit_event(win, PointerMoveEvent {.m_x = x, .m_y = y, .m_delta_x = dx, .m_delta_y = dy, .m_buttons = win.m_mouse_buttons});
         } return 0;
         case WM_MOUSELEAVE: {
             win.m_mouse_inside = false;
             win.m_has_last_mouse = false;
-            emit_event(win, MouseEnterLeaveEvent {.m_entered = false});
+            emit_event(win, PointerLeaveEvent {});
         } return 0;
         case WM_LBUTTONDOWN: { handle_mouse_button(win, MouseButton::eLeft, true, lparam); } return 0;
         case WM_LBUTTONUP: { handle_mouse_button(win, MouseButton::eLeft, false, lparam); } return 0;
@@ -652,11 +666,11 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case WM_XBUTTONUP: { handle_mouse_button(win, GET_XBUTTON_WPARAM(wparam) == XBUTTON1 ? MouseButton::eX1 : MouseButton::eX2, false, lparam); } return TRUE;
         case WM_MOUSEWHEEL: {
             const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
-            emit_event(win, MouseScrollEvent {.m_delta_x = 0.0f, .m_delta_y = delta, .m_mode = ScrollMode::eLines, .m_mods = query_key_mods()});
+            emit_event(win, MouseScrollEvent {.m_delta_x = 0.0f, .m_delta_y = delta, .m_mods = query_key_mods(), .m_mode = ScrollMode::eLines});
         } return 0;
         case k_wm_mouse_hwheel: {
             const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
-            emit_event(win, MouseScrollEvent {.m_delta_x = delta, .m_delta_y = 0.0f, .m_mode = ScrollMode::eLines, .m_mods = query_key_mods()});
+            emit_event(win, MouseScrollEvent {.m_delta_x = delta, .m_delta_y = 0.0f, .m_mods = query_key_mods(), .m_mode = ScrollMode::eLines});
         } return 0;
         case WM_SHOWWINDOW: {
             win.m_state.m_visible = (wparam != FALSE);

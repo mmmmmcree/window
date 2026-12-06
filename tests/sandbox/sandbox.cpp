@@ -96,11 +96,12 @@ int main(int argc, char ** argv)
                 std::cout << std::format("[Resize] pixel={}x{} epoch={}\n", w, h, payload.getEpoch());
             } else if constexpr (std::is_same_v<T, lwin::DpiChangedEvent>) {
                 std::cout << std::format("[DpiChanged] scale={}\n", payload.getScale().getX());
-            } else if constexpr (std::is_same_v<T, lwin::FocusEvent>) {
-                std::cout << std::format("[Focus] focused={}\n", payload.isFocused());
-            } else if constexpr (std::is_same_v<T, lwin::KeyEvent>) {
-                if (not payload.isPressed() or payload.isRepeat()) { return; }
-                std::cout << std::format("[KeyDown] key={} scancode={:#x}\n", std::to_underlying(payload.getKey()), payload.getNativeScancode());
+            } else if constexpr (std::is_same_v<T, lwin::FocusGainedEvent>) {
+                std::cout << "[FocusGained]\n";
+            } else if constexpr (std::is_same_v<T, lwin::FocusLostEvent>) {
+                std::cout << "[FocusLost]\n";
+            } else if constexpr (std::is_same_v<T, lwin::KeyPressedEvent>) {
+                std::cout << std::format("[KeyPressed] key={} scancode={:#x}\n", std::to_underlying(payload.getKey()), payload.getNativeScancode());
                 switch (payload.getKey()) {
                     case lwin::KeyCode::eEscape: { running.store(false, std::memory_order_release); display.wake(); } break;
                     case lwin::KeyCode::eF11: { toggle_fullscreen_req.store(true, std::memory_order_release); display.wake(); } break;
@@ -110,10 +111,12 @@ int main(int argc, char ** argv)
                     case lwin::KeyCode::eN: { requested_cursor_mode.store(std::to_underlying(lwin::CursorMode::eNormal), std::memory_order_release); display.wake(); } break;
                     default: break;
                 }
-            } else if constexpr (std::is_same_v<T, lwin::MouseMoveEvent>) {
-                if (payload.isRelative()) { std::cout << std::format("[RawMouse] dx={} dy={}\n", payload.getDeltaX(), payload.getDeltaY()); }
-            } else if constexpr (std::is_same_v<T, lwin::MouseButtonEvent>) {
-                std::cout << std::format("[MouseButton] btn={} {} ({}, {})\n", std::to_underlying(payload.getButton()), payload.isPressed() ? "DOWN" : "UP", payload.getX(), payload.getY());
+            } else if constexpr (std::is_same_v<T, lwin::RawMouseDeltaEvent>) {
+                std::cout << std::format("[RawMouse] dx={} dy={}\n", payload.getDeltaX(), payload.getDeltaY());
+            } else if constexpr (std::is_same_v<T, lwin::MouseButtonPressedEvent>) {
+                std::cout << std::format("[MouseDown] btn={} ({}, {})\n", std::to_underlying(payload.getButton()), payload.getX(), payload.getY());
+            } else if constexpr (std::is_same_v<T, lwin::MouseButtonReleasedEvent>) {
+                std::cout << std::format("[MouseUp] btn={} ({}, {})\n", std::to_underlying(payload.getButton()), payload.getX(), payload.getY());
             } else if constexpr (std::is_same_v<T, lwin::MouseScrollEvent>) {
                 std::cout << std::format("[Scroll] dx={} dy={}\n", payload.getDeltaX(), payload.getDeltaY());
             } else if constexpr (std::is_same_v<T, lwin::CursorModeChangedEvent>) {
