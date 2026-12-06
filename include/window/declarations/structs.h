@@ -27,6 +27,9 @@ struct StorageRequirements
         return *this;
     }
 
+    constexpr std::size_t getSizeInBytes() const noexcept { return m_size_in_bytes; }
+    constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
+
     std::size_t m_size_in_bytes = 0;
     std::size_t m_alignment = 1;
 };
@@ -67,44 +70,57 @@ private:
 
 struct PixelSize
 {
-    std::uint32_t m_width = 0;
-    std::uint32_t m_height = 0;
+    constexpr std::uint32_t getWidth() const noexcept { return m_width; }
+    constexpr std::uint32_t getHeight() const noexcept { return m_height; }
     constexpr bool isEmpty() const noexcept { return m_width == 0 or m_height == 0; }
     constexpr bool operator==(const PixelSize &) const noexcept = default;
+
+    std::uint32_t m_width = 0;
+    std::uint32_t m_height = 0;
 };
 
 struct LogicalSize
 {
-    std::uint32_t m_width = 0;
-    std::uint32_t m_height = 0;
+    constexpr std::uint32_t getWidth() const noexcept { return m_width; }
+    constexpr std::uint32_t getHeight() const noexcept { return m_height; }
     constexpr bool isEmpty() const noexcept { return m_width == 0 or m_height == 0; }
     constexpr bool operator==(const LogicalSize &) const noexcept = default;
+
+    std::uint32_t m_width = 0;
+    std::uint32_t m_height = 0;
 };
 
 struct Position
 {
+    constexpr std::int32_t getX() const noexcept { return m_x; }
+    constexpr std::int32_t getY() const noexcept { return m_y; }
+    constexpr bool operator==(const Position &) const noexcept = default;
+
     std::int32_t m_x = 0;
     std::int32_t m_y = 0;
-    constexpr bool operator==(const Position &) const noexcept = default;
 };
 
 struct ContentScale
 {
+    constexpr float getX() const noexcept { return m_x; }
+    constexpr float getY() const noexcept { return m_y; }
+    constexpr bool operator==(const ContentScale &) const noexcept = default;
+
     float m_x = 1.0f;
     float m_y = 1.0f;
-    constexpr bool operator==(const ContentScale &) const noexcept = default;
-};
-
-struct WindowId
-{
-    std::uint32_t m_value = 0;
-    constexpr explicit operator bool() const noexcept { return m_value != 0; }
-    constexpr bool operator==(const WindowId &) const noexcept = default;
-    constexpr auto operator<=>(const WindowId &) const noexcept = default;
 };
 
 struct DisplayInfo
 {
+    constexpr std::uint32_t getId() const noexcept { return m_id; }
+    constexpr Position getOrigin() const noexcept { return m_origin; }
+    constexpr PixelSize getPixelSize() const noexcept { return m_pixel_size; }
+    constexpr Position getWorkOrigin() const noexcept { return m_work_origin; }
+    constexpr PixelSize getWorkSize() const noexcept { return m_work_size; }
+    constexpr ContentScale getScale() const noexcept { return m_scale; }
+    constexpr float getRefreshRateHz() const noexcept { return m_refresh_rate_hz; }
+    constexpr bool isPrimary() const noexcept { return m_is_primary; }
+
     std::uint32_t m_id = 0;
     Position m_origin {};
     PixelSize m_pixel_size {};
@@ -117,6 +133,19 @@ struct DisplayInfo
 
 struct WindowStateSnapshot
 {
+    constexpr PixelSize getPixelSize() const noexcept { return m_pixel_size; }
+    constexpr LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
+    constexpr Position getPosition() const noexcept { return m_position; }
+    constexpr ContentScale getScale() const noexcept { return m_scale; }
+    constexpr std::uint64_t getResizeEpoch() const noexcept { return m_resize_epoch; }
+    constexpr CursorMode getCursorMode() const noexcept { return m_cursor_mode; }
+    constexpr bool isVisible() const noexcept { return m_visible; }
+    constexpr bool isFocused() const noexcept { return m_focused; }
+    constexpr bool isMinimized() const noexcept { return m_minimized; }
+    constexpr bool isMaximized() const noexcept { return m_maximized; }
+    constexpr bool isFullscreen() const noexcept { return m_fullscreen; }
+    constexpr bool isCloseRequested() const noexcept { return m_close_requested; }
+
     PixelSize m_pixel_size {};
     LogicalSize m_logical_size {};
     Position m_position {};

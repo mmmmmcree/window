@@ -20,6 +20,13 @@ enum class BackendKind : std::uint8_t
     eCocoa,
 };
 
+enum class WindowId : std::uint32_t
+{
+    eInvalid = 0,
+};
+
+constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
+
 enum class WindowFlags : std::uint32_t
 {
     eNone = 0x0u,

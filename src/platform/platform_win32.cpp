@@ -54,7 +54,7 @@ struct Win32WindowData
     Win32DisplayData * m_display_p = nullptr;
     DisplayHost m_host {};
     HWND m_hwnd = nullptr;
-    WindowId m_id {};
+    WindowId m_id = WindowId::eInvalid;
     std::uint32_t m_slot_index = 0;
     WindowStateSnapshot m_state {};
     WINDOWPLACEMENT m_saved_placement {};

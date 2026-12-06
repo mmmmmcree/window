@@ -28,7 +28,7 @@ Window::~Window() noexcept { (void)this->destroy(); }
 Window::Window(Window && other) noexcept :
     m_display_wp(std::move(other.m_display_wp)),
     m_slot_index(std::exchange(other.m_slot_index, 0u)),
-    m_id(std::exchange(other.m_id, WindowId {})) {}
+    m_id(std::exchange(other.m_id, WindowId::eInvalid)) {}
 
 Window & Window::operator=(Window && other) noexcept
 {
@@ -36,14 +36,14 @@ Window & Window::operator=(Window && other) noexcept
         (void)this->destroy();
         m_display_wp = std::move(other.m_display_wp);
         m_slot_index = std::exchange(other.m_slot_index, 0u);
-        m_id = std::exchange(other.m_id, WindowId {});
+        m_id = std::exchange(other.m_id, WindowId::eInvalid);
     }
     return *this;
 }
 
 Window::operator bool() const noexcept
 {
-    if (not m_id) { return false; }
+    if (not is_valid(m_id)) { return false; }
     const auto display_sp = m_display_wp.lock();
     return display_sp and display_sp->findLiveSlot(m_slot_index, m_id) != nullptr;
 }
@@ -65,18 +65,18 @@ WindowStateSnapshot Window::getStateSnapshot() const noexcept
     return slot_p ? slot_p->m_state.load() : WindowStateSnapshot {};
 }
 
-PixelSize Window::getPixelSize() const noexcept { return this->getStateSnapshot().m_pixel_size; }
-LogicalSize Window::getLogicalSize() const noexcept { return this->getStateSnapshot().m_logical_size; }
-Position Window::getPosition() const noexcept { return this->getStateSnapshot().m_position; }
-ContentScale Window::getContentScale() const noexcept { return this->getStateSnapshot().m_scale; }
-std::uint64_t Window::getResizeEpoch() const noexcept { return this->getStateSnapshot().m_resize_epoch; }
-CursorMode Window::getCursorMode() const noexcept { return this->getStateSnapshot().m_cursor_mode; }
-bool Window::isVisible() const noexcept { return this->getStateSnapshot().m_visible; }
-bool Window::isFocused() const noexcept { return this->getStateSnapshot().m_focused; }
-bool Window::isMinimized() const noexcept { return this->getStateSnapshot().m_minimized; }
-bool Window::isMaximized() const noexcept { return this->getStateSnapshot().m_maximized; }
-bool Window::isFullscreen() const noexcept { return this->getStateSnapshot().m_fullscreen; }
-bool Window::isCloseRequested() const noexcept { return this->getStateSnapshot().m_close_requested; }
+PixelSize Window::getPixelSize() const noexcept { return this->getStateSnapshot().getPixelSize(); }
+LogicalSize Window::getLogicalSize() const noexcept { return this->getStateSnapshot().getLogicalSize(); }
+Position Window::getPosition() const noexcept { return this->getStateSnapshot().getPosition(); }
+ContentScale Window::getContentScale() const noexcept { return this->getStateSnapshot().getScale(); }
+std::uint64_t Window::getResizeEpoch() const noexcept { return this->getStateSnapshot().getResizeEpoch(); }
+CursorMode Window::getCursorMode() const noexcept { return this->getStateSnapshot().getCursorMode(); }
+bool Window::isVisible() const noexcept { return this->getStateSnapshot().isVisible(); }
+bool Window::isFocused() const noexcept { return this->getStateSnapshot().isFocused(); }
+bool Window::isMinimized() const noexcept { return this->getStateSnapshot().isMinimized(); }
+bool Window::isMaximized() const noexcept { return this->getStateSnapshot().isMaximized(); }
+bool Window::isFullscreen() const noexcept { return this->getStateSnapshot().isFullscreen(); }
+bool Window::isCloseRequested() const noexcept { return this->getStateSnapshot().isCloseRequested(); }
 
 std::error_code Window::show() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_show); }
 std::error_code Window::hide() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_hide); }
@@ -96,17 +96,17 @@ std::error_code Window::setLogicalSize(LogicalSize size) noexcept
 
 std::error_code Window::destroy() noexcept
 {
-    if (not m_id) { return {}; }
+    if (not is_valid(m_id)) { return {}; }
     const auto display_sp = m_display_wp.lock();
     if (not display_sp) {
-        m_id = {};
+        m_id = WindowId::eInvalid;
         m_slot_index = 0u;
         m_display_wp.reset();
         return {};
     }
     const auto ec = display_sp->destroySlot(m_slot_index, m_id);
     if (not ec) {
-        m_id = {};
+        m_id = WindowId::eInvalid;
         m_slot_index = 0u;
         m_display_wp.reset();
     }

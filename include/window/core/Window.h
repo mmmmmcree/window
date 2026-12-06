@@ -67,7 +67,7 @@ private:
 private:
     std::weak_ptr<details::DisplayImpl> m_display_wp {};
     std::uint32_t m_slot_index = 0;
-    WindowId m_id {};
+    WindowId m_id = WindowId::eInvalid;
 };
 
 } // namespace lcf::win

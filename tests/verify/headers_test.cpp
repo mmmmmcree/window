@@ -56,24 +56,25 @@ private:
 
 struct CountingWakeable
 {
-    std::atomic<int> m_wakes {0};
     void wake() noexcept { m_wakes.fetch_add(1, std::memory_order_relaxed); }
+
+    std::atomic<int> m_wakes {0};
 };
 
 struct CountingLiveResizeObserver
 {
-    std::atomic<int> m_count {0};
-    std::atomic<std::uint32_t> m_last_window_id {0};
-    std::atomic<std::uint32_t> m_last_width {0};
-    std::atomic<std::uint32_t> m_last_height {0};
-
     void onLiveResize(lwin::WindowId id, const lwin::ResizeEvent & ev) noexcept
     {
-        m_last_window_id.store(id.m_value, std::memory_order_relaxed);
-        m_last_width.store(ev.m_pixel_size.m_width, std::memory_order_relaxed);
-        m_last_height.store(ev.m_pixel_size.m_height, std::memory_order_relaxed);
+        m_last_window_id.store(id, std::memory_order_relaxed);
+        m_last_width.store(ev.getPixelSize().getWidth(), std::memory_order_relaxed);
+        m_last_height.store(ev.getPixelSize().getHeight(), std::memory_order_relaxed);
         m_count.fetch_add(1, std::memory_order_relaxed);
     }
+
+    std::atomic<int> m_count {0};
+    std::atomic<lwin::WindowId> m_last_window_id {lwin::WindowId::eInvalid};
+    std::atomic<std::uint32_t> m_last_width {0};
+    std::atomic<std::uint32_t> m_last_height {0};
 };
 
 } // namespace
@@ -87,6 +88,14 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(lwin::live_resize_observer_c<CountingLiveResizeObserver>);
     static_assert(std::is_trivially_copyable_v<lwin::Event>);
     static_assert(std::is_trivially_copyable_v<lwin::WindowStateSnapshot>);
+    static_assert(std::is_aggregate_v<lwin::PixelSize>);
+    static_assert(std::is_aggregate_v<lwin::LogicalSize>);
+    static_assert(std::is_aggregate_v<lwin::DisplayInfo>);
+    static_assert(std::is_aggregate_v<lwin::WindowStateSnapshot>);
+    static_assert(std::is_aggregate_v<lwin::ResizeEvent>);
+    static_assert(std::is_aggregate_v<lwin::Event>);
+    static_assert(std::is_enum_v<lwin::WindowId>);
+    static_assert(not lwin::is_valid(lwin::WindowId::eInvalid));
     static_assert(stdr::input_range<lwin::EventDrainView>);
     static_assert(stdr::view<lwin::EventDrainView>);
     static_assert(stdr::contiguous_range<decltype(std::declval<lwin::Display &>().drainEvents(std::declval<std::span<lwin::Event>>()))>);
@@ -144,9 +153,9 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
     lwin::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(64);
     const auto req = options.getStorageRequirements();
-    ASSERT_GT(req.m_size_in_bytes, 0u);
+    ASSERT_GT(req.getSizeInBytes(), 0u);
 
-    std::vector<std::byte> storage(req.m_size_in_bytes + req.m_alignment);
+    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingMemoryResource counting {pool};
     options.setMemoryResource(counting);
@@ -192,10 +201,11 @@ TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
 
     const auto primary = disp.getPrimaryDisplay();
     ASSERT_TRUE(primary.has_value()) << primary.error().message();
-    EXPECT_TRUE(primary->m_is_primary);
-    EXPECT_GT(primary->m_pixel_size.m_width, 0u);
-    EXPECT_GT(primary->m_pixel_size.m_height, 0u);
-    EXPECT_GT(primary->m_scale.m_x, 0.0f);
+    EXPECT_TRUE(primary->isPrimary());
+    const auto [prim_w, prim_h] = primary->getPixelSize();
+    EXPECT_GT(prim_w, 0u);
+    EXPECT_GT(prim_h, 0u);
+    EXPECT_GT(primary->getScale().getX(), 0.0f);
 
     const std::size_t count = disp.getDisplayCount();
     EXPECT_GE(count, 1u);
@@ -205,22 +215,23 @@ TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
     std::array<lwin::DisplayInfo, 16> monitors_buf {};
     const auto monitors = disp.queryDisplays(monitors_buf);
     EXPECT_EQ(monitors.size(), std::min(count, monitors_buf.size()));
-    EXPECT_TRUE(stdr::any_of(monitors, &lwin::DisplayInfo::m_is_primary));
+    EXPECT_TRUE(stdr::any_of(monitors, &lwin::DisplayInfo::isPrimary));
 
     const auto hidden_info = lwin::WindowCreateInfo {"win"}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden);
     auto w1_exp = disp.createWindow(hidden_info);
     ASSERT_TRUE(w1_exp.has_value());
     auto w1 = std::move(*w1_exp);
     EXPECT_TRUE(static_cast<bool>(w1));
+    EXPECT_TRUE(lwin::is_valid(w1.getId()));
     EXPECT_FALSE(w1.isVisible());
-    EXPECT_GT(w1.getPixelSize().m_width, 0u);
+    EXPECT_GT(w1.getPixelSize().getWidth(), 0u);
 
     const auto h1 = w1.getNativeHandle();
     ASSERT_TRUE(h1.has_value());
     ASSERT_TRUE(std::holds_alternative<lwin::win32::WindowHandle>(*h1));
     const auto & win32_h1 = std::get<lwin::win32::WindowHandle>(*h1);
-    EXPECT_NE(win32_h1.m_hinstance, nullptr);
-    EXPECT_NE(win32_h1.m_hwnd, nullptr);
+    EXPECT_NE(win32_h1.getHInstance(), nullptr);
+    EXPECT_NE(win32_h1.getHwnd(), nullptr);
 
     auto w2_exp = disp.createWindow(hidden_info);
     ASSERT_TRUE(w2_exp.has_value());
@@ -280,8 +291,8 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
     EXPECT_EQ(shared_display_p->pumpEvents().getErrorCode(), lwin::errc::wrong_thread);
 
     const auto snap = shared_window_p->getStateSnapshot();
-    EXPECT_GT(snap.m_pixel_size.m_width, 0u);
-    EXPECT_GE(snap.m_resize_epoch, 1u);
+    EXPECT_GT(snap.getPixelSize().getWidth(), 0u);
+    EXPECT_GE(snap.getResizeEpoch(), 1u);
     EXPECT_TRUE(shared_window_p->getNativeHandle().has_value());
 
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -306,7 +317,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"input-test"}.setLogicalSize({300u, 200u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value());
     auto win = std::move(*win_exp);
-    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).m_hwnd);
+    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).getHwnd());
     ASSERT_NE(hwnd, nullptr);
 
     const std::uint64_t epoch_before = win.getResizeEpoch();
@@ -314,7 +325,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     (void)disp.pumpEvents();
     EXPECT_GT(win.getResizeEpoch(), epoch_before);
     EXPECT_GE(live_resize.m_count.load(), 1);
-    EXPECT_EQ(live_resize.m_last_window_id.load(), win.getId().m_value);
+    EXPECT_EQ(live_resize.m_last_window_id.load(), win.getId());
     EXPECT_GT(wakeable.m_wakes.load(), 0);
 
     std::array<lwin::Event, 64> drain_buf {};
@@ -361,23 +372,23 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     float move_last_x = 0.0f, move_last_y = 0.0f, move_accum_dx = 0.0f, move_accum_dy = 0.0f;
 
     stdr::for_each(consumed, [&](const lwin::Event & ev) {
-        EXPECT_EQ(ev.m_window_id, win.getId());
-        EXPECT_NE(ev.m_timestamp, lwin::Event::clock_t::time_point {});
+        EXPECT_EQ(ev.getWindowId(), win.getId());
+        EXPECT_NE(ev.getTimestamp(), lwin::Event::clock_t::time_point {});
         if (const auto * k = ev.getIf<lwin::KeyEvent>()) {
-            if (k->m_key == lwin::KeyCode::eW and k->m_pressed) { saw_w_down = true; }
-            if (k->m_key == lwin::KeyCode::eW and not k->m_pressed) { saw_w_up = true; }
-            if (k->m_key == lwin::KeyCode::eRightShift and k->m_pressed) { saw_rshift = true; }
-            if (k->m_key == lwin::KeyCode::eRightControl and k->m_pressed) { saw_rctrl = true; }
+            if (k->getKey() == lwin::KeyCode::eW and k->isPressed()) { saw_w_down = true; }
+            if (k->getKey() == lwin::KeyCode::eW and not k->isPressed()) { saw_w_up = true; }
+            if (k->getKey() == lwin::KeyCode::eRightShift and k->isPressed()) { saw_rshift = true; }
+            if (k->getKey() == lwin::KeyCode::eRightControl and k->isPressed()) { saw_rctrl = true; }
         } else if (const auto * m = ev.getIf<lwin::MouseMoveEvent>()) {
             ++mouse_move_count;
-            move_last_x = m->m_x; move_last_y = m->m_y;
-            move_accum_dx = m->m_delta_x; move_accum_dy = m->m_delta_y;
+            move_last_x = m->getX(); move_last_y = m->getY();
+            move_accum_dx = m->getDeltaX(); move_accum_dy = m->getDeltaY();
         } else if (const auto * b = ev.getIf<lwin::MouseButtonEvent>()) {
-            if (b->m_button == lwin::MouseButton::eLeft and b->m_pressed) { saw_lmb_down = true; }
-            if (b->m_button == lwin::MouseButton::eLeft and not b->m_pressed) { saw_lmb_up = true; }
+            if (b->getButton() == lwin::MouseButton::eLeft and b->isPressed()) { saw_lmb_down = true; }
+            if (b->getButton() == lwin::MouseButton::eLeft and not b->isPressed()) { saw_lmb_up = true; }
         } else if (const auto * s = ev.getIf<lwin::MouseScrollEvent>()) {
-            if (s->m_delta_y > 0.9f) { saw_vwheel = true; }
-            if (s->m_delta_x < -0.4f) { saw_hwheel = true; }
+            if (s->getDeltaY() > 0.9f) { saw_vwheel = true; }
+            if (s->getDeltaX() < -0.4f) { saw_hwheel = true; }
         } else if (ev.is<lwin::CloseRequestedEvent>()) {
             saw_close = true;
         }
@@ -408,7 +419,7 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
         auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"overflow"}.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
         EXPECT_TRUE(win_exp.has_value());
         auto win = std::move(*win_exp);
-        HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).m_hwnd);
+        HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).getHwnd());
 
         for (const std::uint16_t sc : std::array<std::uint16_t, 4> {0x1E, 0x30, 0x2E, 0x20}) {
             PostMessageW(hwnd, WM_KEYDOWN, 0, static_cast<LPARAM>(1u | (static_cast<std::uint64_t>(sc) << 16u)));
@@ -419,8 +430,8 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
 
         std::vector<lwin::KeyCode> keys;
         for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return e.is<lwin::KeyEvent>(); })) {
-            EXPECT_EQ(ev.m_timestamp, lwin::Event::clock_t::time_point {}); // Timestamps disabled by default.
-            keys.push_back(ev.getIf<lwin::KeyEvent>()->m_key);
+            EXPECT_EQ(ev.getTimestamp(), lwin::Event::clock_t::time_point {}); // Timestamps disabled by default.
+            keys.push_back(ev.getIf<lwin::KeyEvent>()->getKey());
         }
         return keys;
     };
@@ -471,7 +482,7 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"ranges"}.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value());
     auto win = std::move(*win_exp);
-    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).m_hwnd);
+    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).getHwnd());
 
     const auto post_key = [hwnd](std::uint16_t sc) {
         PostMessageW(hwnd, WM_KEYDOWN, 0, static_cast<LPARAM>(1u | (static_cast<std::uint64_t>(sc) << 16u)));
@@ -490,7 +501,7 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     std::vector<lwin::KeyCode> partial;
     for (const auto & ev : disp.drainEvents(1)) {
         ASSERT_TRUE(ev.is<lwin::KeyEvent>());
-        partial.push_back(ev.getIf<lwin::KeyEvent>()->m_key);
+        partial.push_back(ev.getIf<lwin::KeyEvent>()->getKey());
     }
     ASSERT_EQ(partial.size(), 1u);
     EXPECT_EQ(partial[0], lwin::KeyCode::eC);
@@ -499,9 +510,9 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     std::array<lwin::Event, 8> wrap_buf {};
     const auto remaining = disp.drainEvents(wrap_buf);
     ASSERT_EQ(remaining.size(), 3u);
-    EXPECT_EQ(remaining[0].getIf<lwin::KeyEvent>()->m_key, lwin::KeyCode::eD);
-    EXPECT_EQ(remaining[1].getIf<lwin::KeyEvent>()->m_key, lwin::KeyCode::eE);
-    EXPECT_EQ(remaining[2].getIf<lwin::KeyEvent>()->m_key, lwin::KeyCode::eF);
+    EXPECT_EQ(remaining[0].getIf<lwin::KeyEvent>()->getKey(), lwin::KeyCode::eD);
+    EXPECT_EQ(remaining[1].getIf<lwin::KeyEvent>()->getKey(), lwin::KeyCode::eE);
+    EXPECT_EQ(remaining[2].getIf<lwin::KeyEvent>()->getKey(), lwin::KeyCode::eF);
     EXPECT_TRUE(disp.drainEvents(wrap_buf).empty());
     EXPECT_TRUE(stdr::empty(disp.drainEvents()));
 }

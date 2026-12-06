@@ -16,7 +16,7 @@ void DisplayHost::pushEvent(const Event & event) const noexcept { if (m_impl_p) 
 void DisplayHost::notifyLiveResize(WindowId id, const ResizeEvent & event) const noexcept { if (m_impl_p) { m_impl_p->notifyLiveResize(id, event); } }
 void DisplayHost::storeWindowState(std::uint32_t slot_index, const WindowStateSnapshot & state) const noexcept { if (m_impl_p) { m_impl_p->storeWindowState(slot_index, state); } }
 WindowStateSnapshot DisplayHost::loadWindowState(std::uint32_t slot_index) const noexcept { return m_impl_p ? m_impl_p->loadWindowState(slot_index) : WindowStateSnapshot {}; }
-WindowId DisplayHost::getSlotWindowId(std::uint32_t slot_index) const noexcept { return m_impl_p ? m_impl_p->getSlotWindowId(slot_index) : WindowId {}; }
+WindowId DisplayHost::getSlotWindowId(std::uint32_t slot_index) const noexcept { return m_impl_p ? m_impl_p->getSlotWindowId(slot_index) : WindowId::eInvalid; }
 PlatformWindowStorage * DisplayHost::getWindowStorage(std::uint32_t slot_index) const noexcept { return m_impl_p ? m_impl_p->getWindowStorage(slot_index) : nullptr; }
 std::size_t DisplayHost::getMaxWindowCount() const noexcept { return m_impl_p ? m_impl_p->getMaxWindowCount() : 0u; }
 bool DisplayHost::consumeWakeFlag() const noexcept { return m_impl_p and m_impl_p->consumeWakeFlag(); }
@@ -109,20 +109,20 @@ std::expected<Window, std::error_code> Display::createWindow(const WindowCreateI
         return std::unexpected(make_error_code(errc::invalid_argument));
     }
     const auto free_it = stdr::find_if(m_impl_sp->m_slots, [](const auto & slot) noexcept {
-        return slot.m_active_id.load(std::memory_order_relaxed) == 0u;
+        return not is_valid(slot.m_active_id.load(std::memory_order_relaxed));
     });
     if (free_it == m_impl_sp->m_slots.end()) { return std::unexpected(make_error_code(errc::window_limit_reached)); }
     const auto slot_index = static_cast<std::uint32_t>(stdr::distance(m_impl_sp->m_slots.begin(), free_it));
     std::uint32_t raw_id = 0;
     do { raw_id = m_impl_sp->m_next_window_id.fetch_add(1u, std::memory_order_relaxed); } while (raw_id == 0u);
-    const WindowId id {raw_id};
+    const auto id = static_cast<WindowId>(raw_id);
     auto & slot = m_impl_sp->m_slots[slot_index];
     WindowHandle handle {};
     WindowStateSnapshot initial_state {};
     // Publish id before platform create so synchronous OS messages during CreateWindowExW resolve this slot.
-    slot.m_active_id.store(id.m_value, std::memory_order_release);
+    slot.m_active_id.store(id, std::memory_order_release);
     if (const auto ec = platform::window_create(m_impl_sp->m_platform, slot.m_platform, m_impl_sp->host(), slot_index, id, info, handle, initial_state)) {
-        slot.m_active_id.store(0u, std::memory_order_release);
+        slot.m_active_id.store(WindowId::eInvalid, std::memory_order_release);
         slot.m_state.reset();
         return std::unexpected(ec);
     }

@@ -41,6 +41,8 @@ using lcf::win::has_any_flag;
 
 // Enumerations
 using lcf::win::BackendKind;
+using lcf::win::WindowId;
+using lcf::win::is_valid;
 using lcf::win::WindowFlags;
 using lcf::win::WindowMode;
 using lcf::win::CursorMode;
@@ -61,7 +63,6 @@ using lcf::win::PixelSize;
 using lcf::win::LogicalSize;
 using lcf::win::Position;
 using lcf::win::ContentScale;
-using lcf::win::WindowId;
 using lcf::win::DisplayInfo;
 using lcf::win::WindowStateSnapshot;
 

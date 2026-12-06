@@ -47,7 +47,7 @@ int main()
     options.setMaxWindows(4).setEventQueueCapacity(512);
 
     const auto req = options.getStorageRequirements();
-    std::vector<std::byte> storage(req.m_size_in_bytes + req.m_alignment);
+    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {
         storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
