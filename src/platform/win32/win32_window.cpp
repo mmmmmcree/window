@@ -242,6 +242,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case WM_KILLFOCUS: {
             win.m_state.m_focused = false;
             win.m_mouse_buttons = MouseButtonFlags::eNone;
+            win.m_high_surrogate = 0;
             if (GetCapture() == hwnd) { ReleaseCapture(); }
             publish_state(win);
             sync_cursor_capture(win);
@@ -294,6 +295,45 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             }
             // Keep Alt+F4 working while preventing F10 / bare Alt from stalling inside system menu.
             if (msg == WM_SYSKEYDOWN and wparam == VK_F4) { return DefWindowProcW(hwnd, msg, wparam, lparam); }
+        } return 0;
+        case WM_CHAR: {
+            const auto unit = static_cast<std::uint16_t>(wparam);
+            if (unit >= 0xD800u and unit <= 0xDBFFu) {
+                win.m_high_surrogate = static_cast<wchar_t>(unit);
+                return 0;
+            }
+            char32_t cp = 0;
+            if (unit >= 0xDC00u and unit <= 0xDFFFu) {
+                if (win.m_high_surrogate == 0) { return 0; }
+                const auto hi = static_cast<char32_t>(win.m_high_surrogate);
+                win.m_high_surrogate = 0;
+                cp = 0x10000u + (((hi - 0xD800u) << 10u) | (static_cast<char32_t>(unit) - 0xDC00u));
+            } else {
+                win.m_high_surrogate = 0;
+                if (unit < 0x20u or unit == 0x7Fu) { return 0; }
+                cp = static_cast<char32_t>(unit);
+            }
+            TextInputEvent ev {};
+            if (cp < 0x80u) {
+                ev.m_utf8[0] = static_cast<char>(cp);
+                ev.m_length = 1u;
+            } else if (cp < 0x800u) {
+                ev.m_utf8[0] = static_cast<char>(0xC0u | (cp >> 6u));
+                ev.m_utf8[1] = static_cast<char>(0x80u | (cp & 0x3Fu));
+                ev.m_length = 2u;
+            } else if (cp < 0x10000u) {
+                ev.m_utf8[0] = static_cast<char>(0xE0u | (cp >> 12u));
+                ev.m_utf8[1] = static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
+                ev.m_utf8[2] = static_cast<char>(0x80u | (cp & 0x3Fu));
+                ev.m_length = 3u;
+            } else if (cp <= 0x10FFFFu) {
+                ev.m_utf8[0] = static_cast<char>(0xF0u | (cp >> 18u));
+                ev.m_utf8[1] = static_cast<char>(0x80u | ((cp >> 12u) & 0x3Fu));
+                ev.m_utf8[2] = static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
+                ev.m_utf8[3] = static_cast<char>(0x80u | (cp & 0x3Fu));
+                ev.m_length = 4u;
+            }
+            if (ev.m_length > 0u) { emit_event(win, ev); }
         } return 0;
         case WM_INPUT: { handle_raw_input(win, lparam); } return DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_MOUSEMOVE: {

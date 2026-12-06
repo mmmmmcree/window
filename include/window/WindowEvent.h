@@ -4,8 +4,10 @@
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <string_view>
 #include <variant>
 
 LCF_WINDOW_EXPORT
@@ -80,6 +82,15 @@ struct KeyReleasedEvent
     std::uint32_t m_native_scancode = 0;
     KeyCode m_key = KeyCode::eUnknown;
     KeyModFlags m_mods = KeyModFlags::eNone;
+};
+
+struct TextInputEvent
+{
+    constexpr std::string_view getText() const noexcept { return {m_utf8.data(), m_length}; }
+    constexpr std::uint8_t getLength() const noexcept { return m_length; }
+
+    std::array<char, 23> m_utf8 {};
+    std::uint8_t m_length = 0;
 };
 
 struct PointerMoveEvent
@@ -172,6 +183,7 @@ using EventPayload = std::variant<
     KeyPressedEvent,
     KeyRepeatEvent,
     KeyReleasedEvent,
+    TextInputEvent,
     PointerMoveEvent,
     RawMouseDeltaEvent,
     MouseButtonPressedEvent,

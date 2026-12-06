@@ -5,12 +5,14 @@
 #include <window/config/defaults.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <utility>
 
 #include <cerrno>
 #include <sys/eventfd.h>
@@ -121,6 +123,47 @@ inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, c
         return {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
     }
     return options.getLogicalSize();
+}
+
+constexpr char key_code_to_ascii(KeyCode key, KeyModFlags mods) noexcept
+{
+    if (has_flags(mods, KeyModFlags::eControl) or has_flags(mods, KeyModFlags::eAlt) or has_flags(mods, KeyModFlags::eSuper)) { return '\0'; }
+    const bool shift = has_flags(mods, KeyModFlags::eShift);
+    const bool caps = has_flags(mods, KeyModFlags::eCapsLock);
+    const auto u = std::to_underlying(key);
+    if (u >= std::to_underlying(KeyCode::eA) and u <= std::to_underlying(KeyCode::eZ)) {
+        const char base = (shift != caps) ? 'A' : 'a';
+        return static_cast<char>(base + (u - std::to_underlying(KeyCode::eA)));
+    }
+    if (u >= std::to_underlying(KeyCode::eDigit0) and u <= std::to_underlying(KeyCode::eDigit9)) {
+        constexpr std::array<char, 10> k_shifted {')', '!', '@', '#', '$', '%', '^', '&', '*', '('};
+        const auto idx = static_cast<std::size_t>(u - std::to_underlying(KeyCode::eDigit0));
+        return shift ? k_shifted[idx] : static_cast<char>('0' + idx);
+    }
+    if (u >= std::to_underlying(KeyCode::eKp0) and u <= std::to_underlying(KeyCode::eKp9)) {
+        return static_cast<char>('0' + (u - std::to_underlying(KeyCode::eKp0)));
+    }
+    switch (key) {
+        case KeyCode::eSpace: { return ' '; }
+        case KeyCode::eMinus: { return shift ? '_' : '-'; }
+        case KeyCode::eEqual: { return shift ? '+' : '='; }
+        case KeyCode::eLeftBracket: { return shift ? '{' : '['; }
+        case KeyCode::eRightBracket: { return shift ? '}' : ']'; }
+        case KeyCode::eBackslash: { return shift ? '|' : '\\'; }
+        case KeyCode::eSemicolon: { return shift ? ':' : ';'; }
+        case KeyCode::eApostrophe: { return shift ? '"' : '\''; }
+        case KeyCode::eGrave: { return shift ? '~' : '`'; }
+        case KeyCode::eComma: { return shift ? '<' : ','; }
+        case KeyCode::ePeriod: { return shift ? '>' : '.'; }
+        case KeyCode::eSlash: { return shift ? '?' : '/'; }
+        case KeyCode::eKpDecimal: { return '.'; }
+        case KeyCode::eKpDivide: { return '/'; }
+        case KeyCode::eKpMultiply: { return '*'; }
+        case KeyCode::eKpSubtract: { return '-'; }
+        case KeyCode::eKpAdd: { return '+'; }
+        case KeyCode::eKpEqual: { return '='; }
+        default: { return '\0'; }
+    }
 }
 
 } // namespace lcf::win::details::platform::linux_detail

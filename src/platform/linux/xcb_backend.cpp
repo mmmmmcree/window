@@ -461,7 +461,15 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
             const auto & kp = *reinterpret_cast<const xcb_key_press_event_t *>(ev.get());
             if (auto * win = find_window_by_xid(d, kp.event)) {
                 const std::uint32_t sc = kp.detail >= 8u ? static_cast<std::uint32_t>(kp.detail - 8u) : 0u;
-                emit_event(*win, KeyPressedEvent {.m_native_scancode = sc, .m_key = evdev_to_key_code(sc), .m_mods = translate_xcb_mods(kp.state)});
+                const KeyCode code = evdev_to_key_code(sc);
+                const KeyModFlags mods = translate_xcb_mods(kp.state);
+                emit_event(*win, KeyPressedEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
+                if (const char ch = linux_detail::key_code_to_ascii(code, mods); ch != '\0') {
+                    TextInputEvent tev {};
+                    tev.m_utf8[0] = ch;
+                    tev.m_length = 1u;
+                    emit_event(*win, tev);
+                }
             }
         } break;
         case k_xcb_key_release: {
@@ -475,7 +483,15 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
                     std::free(next_ev);
                     if (win) {
                         const std::uint32_t sc = kr.detail >= 8u ? static_cast<std::uint32_t>(kr.detail - 8u) : 0u;
-                        emit_event(*win, KeyRepeatEvent {.m_native_scancode = sc, .m_key = evdev_to_key_code(sc), .m_mods = translate_xcb_mods(kr.state)});
+                        const KeyCode code = evdev_to_key_code(sc);
+                        const KeyModFlags mods = translate_xcb_mods(kr.state);
+                        emit_event(*win, KeyRepeatEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
+                        if (const char ch = linux_detail::key_code_to_ascii(code, mods); ch != '\0') {
+                            TextInputEvent tev {};
+                            tev.m_utf8[0] = ch;
+                            tev.m_length = 1u;
+                            emit_event(*win, tev);
+                        }
                     }
                     break;
                 }

@@ -101,14 +101,19 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(std::is_aggregate_v<lwin::WindowStateSnapshot>);
     static_assert(std::is_aggregate_v<lwin::ResizeEvent>);
     static_assert(std::is_aggregate_v<lwin::KeyPressedEvent>);
+    static_assert(std::is_aggregate_v<lwin::TextInputEvent>);
+    static_assert(std::is_trivially_copyable_v<lwin::TextInputEvent>);
     static_assert(std::is_aggregate_v<lwin::PointerMoveEvent>);
     static_assert(std::is_aggregate_v<lwin::RawMouseDeltaEvent>);
     static_assert(std::is_aggregate_v<lwin::MouseButtonPressedEvent>);
     static_assert(std::is_aggregate_v<lwin::Event>);
     static_assert(std::is_aggregate_v<lwin::TimedEvent>);
     static_assert(sizeof(lwin::KeyPressedEvent) == 8u);
+    static_assert(sizeof(lwin::TextInputEvent) == 24u);
     static_assert(sizeof(lwin::RawMouseDeltaEvent) == 12u);
     static_assert(sizeof(lwin::MouseButtonPressedEvent) == 12u);
+    static_assert(sizeof(lwin::Event) == 40u);
+    static_assert(sizeof(lwin::TimedEvent) == 48u);
     static_assert(sizeof(lwin::Event) < sizeof(lwin::TimedEvent));
     static_assert(std::is_enum_v<lwin::WindowId>);
     static_assert(not lwin::is_valid(lwin::WindowId::eInvalid));
@@ -398,7 +403,12 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
 
     PostMessageW(hwnd, WM_KEYDOWN, 'W', make_key_lparam(0x11, false, false));
     PostMessageW(hwnd, WM_KEYDOWN, 'W', make_key_lparam(0x11, false, true));
-    PostMessageW(hwnd, WM_KEYUP, 'W', make_key_lparam(0x11, false, false));
+    PostMessageW(hwnd, WM_KEYUP, 'W', static_cast<LPARAM>(static_cast<std::uint64_t>(make_key_lparam(0x11, false, true)) | (1ull << 31u)));
+    PostMessageW(hwnd, WM_CHAR, 'A', 0);
+    PostMessageW(hwnd, WM_CHAR, '\r', 0);
+    PostMessageW(hwnd, WM_CHAR, 0x4E2Du, 0);
+    PostMessageW(hwnd, WM_CHAR, 0xD83Du, 0);
+    PostMessageW(hwnd, WM_CHAR, 0xDE00u, 0);
     PostMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, make_key_lparam(0x36, false, false));
     PostMessageW(hwnd, WM_KEYDOWN, VK_CONTROL, make_key_lparam(0x1D, true, false));
     PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(10, 20));
@@ -426,6 +436,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
 
     bool saw_w_down = false, saw_w_repeat = false, saw_w_up = false, saw_rshift = false, saw_rctrl = false;
     bool saw_lmb_down = false, saw_lmb_up = false, saw_vwheel = false, saw_hwheel = false, saw_close = false;
+    std::string typed_text;
     int mouse_move_count = 0;
     float move_last_x = 0.0f, move_last_y = 0.0f, move_accum_dx = 0.0f, move_accum_dy = 0.0f;
 
@@ -442,6 +453,8 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
             if (kr->getKey() == lwin::KeyCode::eW) { saw_w_repeat = true; }
         } else if (const auto * ku = std::get_if<lwin::KeyReleasedEvent>(&payload)) {
             if (ku->getKey() == lwin::KeyCode::eW) { saw_w_up = true; }
+        } else if (const auto * ti = std::get_if<lwin::TextInputEvent>(&payload)) {
+            typed_text.append(ti->getText());
         } else if (const auto * m = std::get_if<lwin::PointerMoveEvent>(&payload)) {
             ++mouse_move_count;
             move_last_x = m->getX(); move_last_y = m->getY();
@@ -461,6 +474,8 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     EXPECT_TRUE(saw_w_down);
     EXPECT_TRUE(saw_w_repeat);
     EXPECT_TRUE(saw_w_up);
+    EXPECT_TRUE(typed_text.starts_with("A\xE4\xB8\xAD\xF0\x9F\x98\x80"));
+    EXPECT_EQ(typed_text.size(), std::string_view {"A\xE4\xB8\xAD\xF0\x9F\x98\x80"}.size() + 2u);
     EXPECT_TRUE(saw_rshift);
     EXPECT_TRUE(saw_rctrl);
     EXPECT_EQ(mouse_move_count, 1);

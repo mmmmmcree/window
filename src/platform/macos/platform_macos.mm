@@ -13,8 +13,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <new>
 #include <span>
+#include <string_view>
 
 namespace lcf::win::details::platform::macos_detail {
 
@@ -34,7 +36,7 @@ struct CocoaWindowData;
 @property (nonatomic, assign) lcf::win::details::platform::macos_detail::CocoaWindowData * windowData;
 @end
 
-@interface LCFMetalView : NSView
+@interface LCFMetalView : NSView<NSTextInputClient>
 @property (nonatomic, assign) lcf::win::details::platform::macos_detail::CocoaWindowData * windowData;
 @property (nonatomic, strong) NSTrackingArea * trackingArea;
 @end
@@ -258,6 +260,52 @@ void apply_style_mask(CocoaWindowData & win, NSWindowStyleMask mask) noexcept
         [win.m_ns_window makeFirstResponder:win.m_view];
         if (was_key) { [win.m_ns_window makeKeyAndOrderFront:nil]; }
     }
+}
+
+void emit_utf8_text(CocoaWindowData & win, std::string_view utf8) noexcept
+{
+    TextInputEvent batch {};
+    const auto flush_batch = [&]() noexcept {
+        if (batch.m_length > 0u) {
+            emit_event(win, batch);
+            batch = {};
+        }
+    };
+    std::size_t i = 0;
+    while (i < utf8.size()) {
+        const auto lead = static_cast<unsigned char>(utf8[i]);
+        std::size_t seq_len = 1u;
+        char32_t cp = lead;
+        if ((lead & 0x80u) == 0u) {
+            seq_len = 1u;
+        } else if ((lead & 0xE0u) == 0xC0u and i + 1u < utf8.size()) {
+            seq_len = 2u;
+            cp = ((lead & 0x1Fu) << 6u) | (static_cast<unsigned char>(utf8[i + 1u]) & 0x3Fu);
+        } else if ((lead & 0xF0u) == 0xE0u and i + 2u < utf8.size()) {
+            seq_len = 3u;
+            cp = ((lead & 0x0Fu) << 12u)
+                | ((static_cast<unsigned char>(utf8[i + 1u]) & 0x3Fu) << 6u)
+                | (static_cast<unsigned char>(utf8[i + 2u]) & 0x3Fu);
+        } else if ((lead & 0xF8u) == 0xF0u and i + 3u < utf8.size()) {
+            seq_len = 4u;
+            cp = ((lead & 0x07u) << 18u)
+                | ((static_cast<unsigned char>(utf8[i + 1u]) & 0x3Fu) << 12u)
+                | ((static_cast<unsigned char>(utf8[i + 2u]) & 0x3Fu) << 6u)
+                | (static_cast<unsigned char>(utf8[i + 3u]) & 0x3Fu);
+        } else {
+            ++i;
+            continue;
+        }
+        // Filter ASCII controls and Apple AppKit private-use function keys (U+F700..U+F8FF).
+        const bool printable = cp >= 0x20u and cp != 0x7Fu and not (cp >= 0xF700u and cp <= 0xF8FFu);
+        if (printable) {
+            if (batch.m_length + seq_len > batch.m_utf8.size()) { flush_batch(); }
+            std::memcpy(batch.m_utf8.data() + batch.m_length, utf8.data() + i, seq_len);
+            batch.m_length = static_cast<std::uint8_t>(batch.m_length + seq_len);
+        }
+        i += seq_len;
+    }
+    flush_batch();
 }
 
 void handle_mouse_button_event(CocoaWindowData & win, NSEvent * event, MouseButton button, bool pressed) noexcept
@@ -503,7 +551,38 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     } else {
         lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::KeyPressedEvent {.m_native_scancode = kc, .m_key = key, .m_mods = mods});
     }
+    if ((event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) == 0) {
+        [self interpretKeyEvents:@[event]];
+    }
 }
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacementRange
+{
+    (void)replacementRange;
+    auto * win = self.windowData;
+    if (not win) { return; }
+    NSString * text = [string isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)string string] : (NSString *)string;
+    if (not text) { return; }
+    if (const char * utf8 = [text UTF8String]) {
+        lcf::win::details::platform::macos_detail::emit_utf8_text(*win, std::string_view {utf8});
+    }
+}
+
+- (void)doCommandBySelector:(SEL)selector { (void)selector; }
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange { (void)string; (void)selectedRange; (void)replacementRange; }
+- (void)unmarkText {}
+- (NSRange)selectedRange { return NSMakeRange(NSNotFound, 0); }
+- (NSRange)markedRange { return NSMakeRange(NSNotFound, 0); }
+- (BOOL)hasMarkedText { return NO; }
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange { (void)range; (void)actualRange; return nil; }
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText { return @[]; }
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange
+{
+    (void)range;
+    (void)actualRange;
+    return self.window ? [self.window convertRectToScreen:NSMakeRect(0, 0, 0, 0)] : NSZeroRect;
+}
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { (void)point; return 0; }
 
 - (void)keyUp:(NSEvent *)event
 {

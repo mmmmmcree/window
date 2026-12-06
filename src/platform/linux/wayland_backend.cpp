@@ -495,6 +495,12 @@ void on_keyboard_key(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, s
     if (not win) { return; }
     if (pressed) {
         emit_event(*win, KeyPressedEvent {.m_native_scancode = key, .m_key = code, .m_mods = d.m_mods});
+        if (const char ch = linux_detail::key_code_to_ascii(code, d.m_mods); ch != '\0') {
+            TextInputEvent tev {};
+            tev.m_utf8[0] = ch;
+            tev.m_length = 1u;
+            emit_event(*win, tev);
+        }
         if (d.m_repeat_rate > 0 and key_code_to_mod_flag(code) == KeyModFlags::eNone) {
             d.m_has_repeat = true;
             d.m_repeat_scancode = key;
@@ -774,6 +780,12 @@ std::uint64_t pump_key_repeat(WaylandDisplayData & d) noexcept
     const auto interval = std::chrono::microseconds(1000000 / std::max<std::int32_t>(1, d.m_repeat_rate));
     d.m_repeat_next_time = now + interval;
     emit_event(*win, KeyRepeatEvent {.m_native_scancode = d.m_repeat_scancode, .m_key = d.m_repeat_key, .m_mods = d.m_mods});
+    if (const char ch = linux_detail::key_code_to_ascii(d.m_repeat_key, d.m_mods); ch != '\0') {
+        TextInputEvent tev {};
+        tev.m_utf8[0] = ch;
+        tev.m_length = 1u;
+        emit_event(*win, tev);
+    }
     return 1u;
 }
 

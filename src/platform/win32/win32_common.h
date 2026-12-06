@@ -73,6 +73,7 @@ struct Win32WindowData
     bool m_has_last_raw_abs = false;
     LONG m_last_raw_abs_x = 0;
     LONG m_last_raw_abs_y = 0;
+    wchar_t m_high_surrogate = 0;
     bool m_suppress_events = false;
 };
 

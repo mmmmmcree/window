@@ -87,6 +87,7 @@ using lcf::win::RestoredEvent;
 using lcf::win::KeyPressedEvent;
 using lcf::win::KeyRepeatEvent;
 using lcf::win::KeyReleasedEvent;
+using lcf::win::TextInputEvent;
 using lcf::win::PointerMoveEvent;
 using lcf::win::RawMouseDeltaEvent;
 using lcf::win::MouseButtonPressedEvent;
