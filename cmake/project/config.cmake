@@ -1,0 +1,13 @@
+# Per-library identity and explicit file lists. Consumers select BUILD_SHARED_LIBS.
+set(lib_name window)
+set(lib_package LCFWindow)
+set(lib_version 0.1.0)
+set(lib_cxx_standard 20)
+set(lib_header_only OFF)
+set(lib_namespace "")
+set(lib_option_prefix "")
+set(lib_headers include/window/window.h)
+set(lib_sources src/window.cpp)
+set(lib_module_files modules/window.cppm)
+set(lib_module_name lcf.window)
+set(lib_test_header window/window.h)
