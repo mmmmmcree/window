@@ -6,8 +6,11 @@
 #include <atomic>
 #include <bit>
 #include <cstdint>
+#include <ranges>
 
 namespace lcf::win::details {
+
+namespace stdv = std::views;
 
 // C++23 memory-model-sound, lock-free, torn-free single-writer / multi-reader snapshot.
 // All payload words are atomic uint64_t guarded by an even/odd sequence counter so concurrent
@@ -90,8 +93,8 @@ public:
         const auto words = encode(state);
         const std::uint64_t seq = m_seq.load(std::memory_order_relaxed);
         m_seq.store(seq + 1u, std::memory_order_release);
-        for (std::size_t i = 0; i < k_word_count; ++i) {
-            m_words[i].store(words[i], std::memory_order_relaxed);
+        for (auto && [dst, src] : stdv::zip(m_words, words)) {
+            dst.store(src, std::memory_order_relaxed);
         }
         m_seq.store(seq + 2u, std::memory_order_release);
     }
@@ -103,8 +106,8 @@ public:
         while (true) {
             const std::uint64_t seq_before = m_seq.load(std::memory_order_acquire);
             if ((seq_before & 1u) != 0u) { continue; }
-            for (std::size_t i = 0; i < k_word_count; ++i) {
-                words[i] = m_words[i].load(std::memory_order_relaxed);
+            for (auto && [dst, src] : stdv::zip(words, m_words)) {
+                dst = src.load(std::memory_order_relaxed);
             }
             std::atomic_thread_fence(std::memory_order_acquire);
             const std::uint64_t seq_after = m_seq.load(std::memory_order_acquire);

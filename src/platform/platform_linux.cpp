@@ -36,6 +36,11 @@ std::expected<DisplayInfo, std::error_code> get_display(const PlatformDisplaySto
     return std::unexpected(make_error_code(errc::platform_not_supported));
 }
 
+std::span<DisplayInfo> query_displays(const PlatformDisplayStorage &, std::span<DisplayInfo>) noexcept
+{
+    return {};
+}
+
 StepReport drive_one(PlatformDisplayStorage &, PlatformHost &) noexcept
 {
     return StepReport::make_from_error_code(make_error_code(errc::platform_not_supported));

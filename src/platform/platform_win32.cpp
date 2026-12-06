@@ -22,12 +22,14 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <ranges>
 #include <string_view>
 
 namespace lcf::win::platform {
 
 namespace {
 
+namespace stdr = std::ranges;
 using clock_t = std::chrono::steady_clock;
 
 constexpr UINT k_wm_app_wake = WM_APP + 0x0401u;
@@ -219,13 +221,13 @@ std::size_t utf8_to_utf16(std::string_view utf8, wchar_t * dst, std::size_t dst_
     int written = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), src_len, dst, max_out);
     if (written <= 0) {
         // Fallback: copy ASCII prefix if string exceeded stack capacity.
-        const std::size_t copy_len = std::min(utf8.size(), dst_cap - 1u);
-        for (std::size_t i = 0; i < copy_len; ++i) {
-            const unsigned char c = static_cast<unsigned char>(utf8[i]);
-            dst[i] = c < 0x80u ? static_cast<wchar_t>(c) : L'?';
-        }
-        dst[copy_len] = L'\0';
-        return copy_len;
+        const auto prefix = utf8.substr(0, dst_cap - 1u);
+        stdr::transform(prefix, dst, [](char c) noexcept {
+            const auto uc = static_cast<unsigned char>(c);
+            return uc < 0x80u ? static_cast<wchar_t>(uc) : L'?';
+        });
+        dst[prefix.size()] = L'\0';
+        return prefix.size();
     }
     dst[written] = L'\0';
     return static_cast<std::size_t>(written);
@@ -1014,6 +1016,25 @@ BOOL CALLBACK monitor_enum_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) no
     return TRUE;
 }
 
+struct MonitorListContext
+{
+    const Win32DisplayData * m_display_p = nullptr;
+    std::span<DisplayInfo> m_out {};
+    std::size_t m_written = 0;
+};
+
+BOOL CALLBACK monitor_list_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) noexcept
+{
+    auto * ctx = reinterpret_cast<MonitorListContext *>(lparam);
+    if (ctx->m_written >= ctx->m_out.size()) { return FALSE; }
+    ctx->m_out[ctx->m_written] = build_display_info(
+        *ctx->m_display_p,
+        monitor,
+        static_cast<std::uint32_t>(ctx->m_written));
+    ++ctx->m_written;
+    return ctx->m_written < ctx->m_out.size() ? TRUE : FALSE;
+}
+
 } // namespace
 
 BackendKind backend_kind() noexcept
@@ -1138,6 +1159,18 @@ std::expected<DisplayInfo, std::error_code> get_display(const PlatformDisplaySto
         return std::unexpected(make_error_code(errc::display_query_failed));
     }
     return ctx.m_result;
+}
+
+std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, std::span<DisplayInfo> out) noexcept
+{
+    if (out.empty()) { return {}; }
+    const auto & disp = display_of(storage);
+    MonitorListContext ctx {
+        .m_display_p = &disp,
+        .m_out = out,
+    };
+    EnumDisplayMonitors(nullptr, nullptr, &monitor_list_proc, reinterpret_cast<LPARAM>(&ctx));
+    return out.first(ctx.m_written);
 }
 
 StepReport drive_one(PlatformDisplayStorage & storage, PlatformHost & host) noexcept

@@ -101,6 +101,7 @@ using lcf::win::Event;
 // Options & primary types
 using lcf::win::DisplayOptions;
 using lcf::win::WindowCreateInfo;
+using lcf::win::EventDrainView;
 using lcf::win::Window;
 using lcf::win::Display;
 

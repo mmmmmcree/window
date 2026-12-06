@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <span>
 #include <string_view>
 #include <system_error>
 
@@ -54,6 +55,7 @@ void display_shutdown(PlatformDisplayStorage & storage, PlatformHost & host) noe
 std::expected<DisplayInfo, std::error_code> get_primary_display(const PlatformDisplayStorage & storage) noexcept;
 std::size_t get_display_count(const PlatformDisplayStorage & storage) noexcept;
 std::expected<DisplayInfo, std::error_code> get_display(const PlatformDisplayStorage & storage, std::size_t index) noexcept;
+std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, std::span<DisplayInfo> out) noexcept;
 
 StepReport drive_one(PlatformDisplayStorage & storage, PlatformHost & host) noexcept;
 StepReport pump_events(PlatformDisplayStorage & storage, PlatformHost & host, std::size_t max_count) noexcept;

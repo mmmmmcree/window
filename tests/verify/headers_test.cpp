@@ -2,12 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -24,6 +26,8 @@
 #endif
 
 namespace lwin = lcf::win;
+namespace stdr = std::ranges;
+namespace stdv = std::views;
 
 namespace {
 
@@ -97,6 +101,10 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(lwin::live_resize_observer_c<CountingLiveResizeObserver>);
     static_assert(std::is_trivially_copyable_v<lwin::Event>);
     static_assert(std::is_trivially_copyable_v<lwin::WindowStateSnapshot>);
+    static_assert(stdr::input_range<lwin::EventDrainView>);
+    static_assert(stdr::view<lwin::EventDrainView>);
+    static_assert(stdr::contiguous_range<decltype(std::declval<lwin::Display &>().drainEvents(std::declval<std::span<lwin::Event>>()))>);
+    static_assert(stdr::contiguous_range<decltype(std::declval<const lwin::Display &>().queryDisplays(std::declval<std::span<lwin::DisplayInfo>>()))>);
 
     constexpr auto flags = lwin::WindowFlags::eResizable | lwin::WindowFlags::eHidden;
     static_assert(lwin::has_flags(flags, lwin::WindowFlags::eResizable));
@@ -240,6 +248,11 @@ TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
     EXPECT_GE(count, 1u);
     EXPECT_TRUE(disp.getDisplay(0).has_value());
     EXPECT_FALSE(disp.getDisplay(count + 5).has_value());
+
+    std::array<lwin::DisplayInfo, 16> monitors_buf {};
+    const auto monitors = disp.queryDisplays(monitors_buf);
+    EXPECT_EQ(monitors.size(), std::min(count, monitors_buf.size()));
+    EXPECT_TRUE(stdr::any_of(monitors, &lwin::DisplayInfo::m_is_primary));
 
     const auto hidden_info = lwin::WindowCreateInfo {"win"}
         .setLogicalSize({240u, 180u})
@@ -430,8 +443,7 @@ TEST(Win32, SyntheticInputCoalescingResizeObserverAndCloseEvent)
     std::vector<lwin::Event> consumed;
     std::thread consumer([&] {
         std::array<lwin::Event, 64> local_buf {};
-        const std::size_t n = disp.drainEvents(local_buf);
-        consumed.assign(local_buf.begin(), local_buf.begin() + static_cast<std::ptrdiff_t>(n));
+        stdr::copy(disp.drainEvents(local_buf), std::back_inserter(consumed));
     });
     consumer.join();
 
@@ -512,24 +524,21 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
         EXPECT_EQ(disp.getPendingEventCount(), 2u);
         EXPECT_EQ(disp.getDroppedEventCount(), 2u);
 
-        std::array<lwin::KeyCode, 2> keys {};
-        for (std::size_t i = 0; i < 2; ++i) {
-            const auto ev = disp.tryPopEvent();
-            EXPECT_TRUE(ev.has_value());
-            if (ev) {
-                const auto * k = ev->getIf<lwin::KeyEvent>();
-                EXPECT_NE(k, nullptr);
-                if (k) { keys[i] = k->m_key; }
-            }
+        std::vector<lwin::KeyCode> keys;
+        for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return e.is<lwin::KeyEvent>(); })) {
+            keys.push_back(ev.getIf<lwin::KeyEvent>()->m_key);
         }
+        EXPECT_EQ(keys.size(), 2u);
         return keys;
     };
 
     const auto oldest_kept = run_policy(lwin::OverflowPolicy::eDropOldest);
+    ASSERT_EQ(oldest_kept.size(), 2u);
     EXPECT_EQ(oldest_kept[0], lwin::KeyCode::eC);
     EXPECT_EQ(oldest_kept[1], lwin::KeyCode::eD);
 
     const auto newest_kept = run_policy(lwin::OverflowPolicy::eDropNewest);
+    ASSERT_EQ(newest_kept.size(), 2u);
     EXPECT_EQ(newest_kept[0], lwin::KeyCode::eA);
     EXPECT_EQ(newest_kept[1], lwin::KeyCode::eB);
 }
@@ -568,6 +577,58 @@ TEST(Win32, CursorModeFullscreenAndWaitUntilTimeout)
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         lwin::Display::clock_t::now() - t0);
     EXPECT_LT(elapsed, std::chrono::milliseconds(500));
+}
+
+TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
+{
+    auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(4));
+    ASSERT_TRUE(disp_exp.has_value());
+    auto disp = std::move(*disp_exp);
+
+    auto win_exp = disp.createWindow(
+        lwin::WindowCreateInfo {"ranges"}.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(win_exp.has_value());
+    auto win = std::move(*win_exp);
+    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).m_hwnd);
+
+    const auto post_key = [hwnd](std::uint16_t sc) {
+        PostMessageW(hwnd, WM_KEYDOWN, 0, static_cast<LPARAM>(1u | (static_cast<std::uint64_t>(sc) << 16u)));
+    };
+
+    // Advance head to index 2 so the next 4 events wrap around capacity=4 (indices 2, 3, 0, 1).
+    post_key(0x1E); // A
+    post_key(0x30); // B
+    (void)disp.pumpEvents();
+    std::array<lwin::Event, 2> first_two {};
+    const auto taken_init = disp.drainEvents(first_two);
+    ASSERT_EQ(taken_init.size(), 2u);
+
+    post_key(0x2E); // C
+    post_key(0x20); // D
+    post_key(0x12); // E
+    post_key(0x21); // F
+    (void)disp.pumpEvents();
+    ASSERT_EQ(disp.getPendingEventCount(), 4u);
+
+    // Bounded lazy range drainEvents(1) pops exactly 1 event with zero over-popping.
+    std::vector<lwin::KeyCode> partial;
+    for (const auto & ev : disp.drainEvents(1)) {
+        ASSERT_TRUE(ev.is<lwin::KeyEvent>());
+        partial.push_back(ev.getIf<lwin::KeyEvent>()->m_key);
+    }
+    ASSERT_EQ(partial.size(), 1u);
+    EXPECT_EQ(partial[0], lwin::KeyCode::eC);
+    EXPECT_EQ(disp.getPendingEventCount(), 3u);
+
+    // Contiguous batch drain across wrap-around boundary retrieves D, E, F in order.
+    std::array<lwin::Event, 8> wrap_buf {};
+    const auto remaining = disp.drainEvents(wrap_buf);
+    ASSERT_EQ(remaining.size(), 3u);
+    EXPECT_EQ(remaining[0].getIf<lwin::KeyEvent>()->m_key, lwin::KeyCode::eD);
+    EXPECT_EQ(remaining[1].getIf<lwin::KeyEvent>()->m_key, lwin::KeyCode::eE);
+    EXPECT_EQ(remaining[2].getIf<lwin::KeyEvent>()->m_key, lwin::KeyCode::eF);
+    EXPECT_TRUE(disp.drainEvents(wrap_buf).empty());
+    EXPECT_TRUE(stdr::empty(disp.drainEvents()));
 }
 
 #endif // defined(_WIN32)

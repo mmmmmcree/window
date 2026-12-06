@@ -4,16 +4,20 @@
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
 namespace lcf::win::details {
+
+namespace stdr = std::ranges;
 
 inline constexpr std::size_t k_shared_ctrl_overhead = 128;
 inline constexpr std::size_t k_pmr_alloc_slack = 64;
@@ -103,18 +107,22 @@ public:
         return out;
     }
 
-    std::size_t drain(std::span<Event> out) noexcept
+    std::span<Event> drain(std::span<Event> out) noexcept
     {
-        if (out.empty()) { return 0; }
+        if (out.empty()) { return {}; }
         std::scoped_lock lock {m_mutex};
-        const std::size_t take = m_count < out.size() ? m_count : out.size();
-        for (std::size_t i = 0; i < take; ++i) {
-            out[i] = m_ring[m_head];
-            m_head = (m_head + 1u) % m_ring.size();
+        const std::size_t take = std::min(m_count, out.size());
+        if (take == 0u) { return {}; }
+        const std::span<const Event> ring {m_ring};
+        const std::size_t first_part = std::min(take, ring.size() - m_head);
+        auto next_out = stdr::copy(ring.subspan(m_head, first_part), out.begin()).out;
+        if (take > first_part) {
+            stdr::copy(ring.first(take - first_part), next_out);
         }
+        m_head = (m_head + take) % ring.size();
         m_count -= take;
         m_pending_count.store(m_count, std::memory_order_release);
-        return take;
+        return out.first(take);
     }
 
     bool hasPending() const noexcept

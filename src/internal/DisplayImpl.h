@@ -79,8 +79,7 @@ struct DisplayImpl final : platform::PlatformHost
         if (not m_platform_ready.load(std::memory_order_acquire)) { return; }
 
         // Destroy all remaining windows before tearing down the display connection.
-        for (std::size_t i = 0; i < m_slots.size(); ++i) {
-            auto & slot = m_slots[i];
+        for (auto & slot : m_slots) {
             if (slot.m_active_id.exchange(0u, std::memory_order_acq_rel) != 0u) {
                 platform::window_destroy(m_platform, slot.m_platform, *this);
                 slot.m_state.reset();

@@ -6,13 +6,15 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <new>
+#include <ranges>
 #include <utility>
 
 namespace lcf::win {
+
+namespace stdr = std::ranges;
 
 StorageRequirements DisplayOptions::getStorageRequirements() const noexcept
 {
@@ -116,6 +118,12 @@ std::expected<DisplayInfo, std::error_code> Display::getDisplay(std::size_t inde
     return platform::get_display(m_impl_sp->m_platform, index);
 }
 
+std::span<DisplayInfo> Display::queryDisplays(std::span<DisplayInfo> out) const noexcept
+{
+    if (not m_impl_sp or not m_impl_sp->isOwnerThread() or out.empty()) { return {}; }
+    return platform::query_displays(m_impl_sp->m_platform, out);
+}
+
 std::expected<Window, std::error_code> Display::createWindow(const WindowCreateInfo & info) noexcept
 {
     if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
@@ -134,16 +142,13 @@ std::expected<Window, std::error_code> Display::createWindow(const WindowCreateI
     }
 
     // Allocate a free slot from the pre-allocated fixed PMR pool.
-    std::uint32_t slot_index = std::numeric_limits<std::uint32_t>::max();
-    for (std::size_t i = 0; i < m_impl_sp->m_slots.size(); ++i) {
-        if (m_impl_sp->m_slots[i].m_active_id.load(std::memory_order_relaxed) == 0u) {
-            slot_index = static_cast<std::uint32_t>(i);
-            break;
-        }
-    }
-    if (slot_index == std::numeric_limits<std::uint32_t>::max()) {
+    const auto free_it = stdr::find_if(m_impl_sp->m_slots, [](const auto & slot) noexcept {
+        return slot.m_active_id.load(std::memory_order_relaxed) == 0u;
+    });
+    if (free_it == m_impl_sp->m_slots.end()) {
         return std::unexpected(make_error_code(errc::window_limit_reached));
     }
+    const auto slot_index = static_cast<std::uint32_t>(stdr::distance(m_impl_sp->m_slots.begin(), free_it));
 
     std::uint32_t raw_id = 0;
     do {
@@ -234,9 +239,9 @@ std::optional<Event> Display::tryPopEvent() noexcept
     return m_impl_sp->m_event_ring.tryPop();
 }
 
-std::size_t Display::drainEvents(std::span<Event> out) noexcept
+std::span<Event> Display::drainEvents(std::span<Event> out) noexcept
 {
-    if (not m_impl_sp) { return 0u; }
+    if (not m_impl_sp) { return {}; }
     return m_impl_sp->m_event_ring.drain(out);
 }
 

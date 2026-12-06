@@ -68,9 +68,8 @@ int main()
     std::array<lcf::win::Event, 64> batch {};
     while (running) {
         (void)display.pumpEvents();
-        const std::size_t count = display.drainEvents(batch);
-        for (std::size_t i = 0; i < count; ++i) {
-            if (batch[i].is<lcf::win::CloseRequestedEvent>()) { running = false; }
+        for (const auto & ev : display.drainEvents(batch)) {
+            if (ev.is<lcf::win::CloseRequestedEvent>()) { running = false; }
         }
         if (running and display.canWait()) {
             (void)display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));

@@ -1,17 +1,21 @@
 #include "library_under_test.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <memory_resource>
+#include <ranges>
 #include <semaphore>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <vector>
 
 namespace lwin = lcf::win;
+namespace stdr = std::ranges;
 
 namespace {
 
@@ -61,10 +65,10 @@ const char * cursor_mode_name(lwin::CursorMode mode) noexcept
 
 int main(int argc, char ** argv)
 {
-    bool smoke_mode = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::string_view {argv[i]} == "--smoke") { smoke_mode = true; }
-    }
+    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
+    const bool smoke_mode = stdr::any_of(args, [](const char * arg) noexcept {
+        return std::string_view {arg} == "--smoke";
+    });
 
     ConsumerWakeSignal consumer_wake {};
     LiveResizeMonitor resize_monitor {};
@@ -120,13 +124,12 @@ int main(int argc, char ** argv)
     std::thread consumer_thread([&] {
         std::array<lwin::Event, 128> batch {};
         while (running.load(std::memory_order_acquire)) {
-            const std::size_t n = display.drainEvents(batch);
-            if (n == 0) {
+            const auto events = display.drainEvents(batch);
+            if (events.empty()) {
                 consumer_wake.wait();
                 continue;
             }
-            for (std::size_t i = 0; i < n; ++i) {
-                const auto & ev = batch[i];
+            for (const auto & ev : events) {
                 ev.visit([&](const auto & payload) {
                     using T = std::decay_t<decltype(payload)>;
                     if constexpr (std::is_same_v<T, lwin::CloseRequestedEvent>) {
