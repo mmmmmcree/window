@@ -14,6 +14,7 @@
 #include <string>
 #include <thread>
 #include <type_traits>
+#include <variant>
 #include <vector>
 
 #if defined(_WIN32)
@@ -127,23 +128,34 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(lwin::DisplayOptions {}.getMaxWindows() == lwin::config::k_default_max_windows);
     static_assert(lwin::config::k_default_window_logical_size == lwin::LogicalSize {1280u, 720u});
 
+    EXPECT_TRUE(lwin::WindowOptions {}.getTitle().empty());
+    EXPECT_EQ(lwin::WindowOptions {}.setTitle("demo").getTitle(), "demo");
     const lwin::DisplayOptions opts {};
     EXPECT_LT(opts.getStorageRequirements().getSizeInBytes(), opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes());
     EXPECT_EQ(opts.getStorageRequirements().getSizeInBytes(), lwin::Display::get_storage_requirements(opts).getSizeInBytes());
     EXPECT_EQ(opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes(), lwin::TimedDisplay::get_storage_requirements(opts).getSizeInBytes());
 
+    static_assert(std::is_trivially_copyable_v<lwin::platform::WindowHandle>);
+    static_assert(not lwin::platform::is_valid(lwin::platform::WindowHandle {}));
 #if defined(_WIN32)
+    static_assert(std::is_aggregate_v<lwin::platform::WindowHandle>);
+    static_assert(sizeof(lwin::platform::WindowHandle) == 16u);
     static_assert(lwin::platform::DisplayOptions {}.getDpiAwareness() == lwin::platform::DisplayOptions::DpiAwareness::ePerMonitorV2);
     static_assert(lwin::platform::DisplayOptions {}.usesHighResolutionTimer());
     static_assert(not lwin::DisplayOptions {}.setPlatformOptions(
         lwin::platform::DisplayOptions {}.setHighResolutionTimer(false).setDpiAwareness(lwin::platform::DisplayOptions::DpiAwareness::eRespectExisting))
         .getPlatformOptions().usesHighResolutionTimer());
 #elif defined(__linux__)
+    static_assert(std::is_aggregate_v<lwin::platform::XcbWindowHandle>);
+    static_assert(std::is_aggregate_v<lwin::platform::WaylandWindowHandle>);
+    static_assert(sizeof(lwin::platform::WindowHandle) == 24u);
     static_assert(lwin::platform::DisplayOptions {}.getBackendPreference() == lwin::platform::DisplayOptions::BackendPreference::eAuto);
     static_assert(lwin::DisplayOptions {}.setPlatformOptions(
         lwin::platform::DisplayOptions {}.setBackendPreference(lwin::platform::DisplayOptions::BackendPreference::eXcbOnly))
         .getPlatformOptions().getBackendPreference() == lwin::platform::DisplayOptions::BackendPreference::eXcbOnly);
 #elif defined(__APPLE__)
+    static_assert(std::is_aggregate_v<lwin::platform::WindowHandle>);
+    static_assert(sizeof(lwin::platform::WindowHandle) == 24u);
     static_assert(lwin::platform::DisplayOptions {}.getActivationPolicy() == lwin::platform::DisplayOptions::ActivationPolicy::eRegular);
     static_assert(lwin::platform::WindowOptions {}.getFullscreenStyle() == lwin::platform::WindowOptions::FullscreenStyle::eBorderless);
 #endif
@@ -168,9 +180,9 @@ TEST(Options, RejectsInvalidLimitsAndArguments)
     auto disp_exp = lwin::Display::create();
     ASSERT_TRUE(disp_exp.has_value()) << disp_exp.error().message();
     auto & disp = *disp_exp;
-    EXPECT_EQ(disp.createWindow(lwin::WindowCreateInfo {}.setLogicalSize({0u, 100u})).error(), lwin::errc::invalid_argument);
-    EXPECT_EQ(disp.createWindow(lwin::WindowCreateInfo {}.setSizeRatio(0.0f, 0.5f)).error(), lwin::errc::invalid_argument);
-    EXPECT_EQ(disp.createWindow(lwin::WindowCreateInfo {}.setSizeRatio(1.2f, 0.5f)).error(), lwin::errc::invalid_argument);
+    EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setLogicalSize({0u, 100u})).error(), lwin::errc::invalid_argument);
+    EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setSizeRatio(0.0f, 0.5f)).error(), lwin::errc::invalid_argument);
+    EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setSizeRatio(1.2f, 0.5f)).error(), lwin::errc::invalid_argument);
 #endif
 }
 
@@ -205,10 +217,11 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
         EXPECT_GT(counting.getAllocCount(), 0u);
         counting.resetCounters();
 
-        auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"PMR 固定内存测试窗口"}.setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
+        auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("PMR 固定内存测试窗口").setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
         ASSERT_TRUE(win_exp.has_value()) << win_exp.error().message();
         auto win = std::move(*win_exp);
 
+        EXPECT_FALSE(static_cast<bool>(win.setTitle({})));
         EXPECT_FALSE(static_cast<bool>(win.setTitle("更新后的 UTF-8 标题")));
         EXPECT_FALSE(static_cast<bool>(win.setLogicalSize({400u, 300u})));
         EXPECT_FALSE(static_cast<bool>(win.setPosition({50, 60})));
@@ -255,8 +268,8 @@ TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
     EXPECT_EQ(monitors.size(), std::min(count, monitors_buf.size()));
     EXPECT_TRUE(stdr::any_of(monitors, &lwin::DisplayInfo::isPrimary));
 
-    const auto hidden_info = lwin::WindowCreateInfo {"win"}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden);
-    auto w1_exp = disp.createWindow(hidden_info);
+    const auto hidden_options = lwin::WindowOptions {}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden);
+    auto w1_exp = disp.createWindow(hidden_options);
     ASSERT_TRUE(w1_exp.has_value());
     auto w1 = std::move(*w1_exp);
     EXPECT_TRUE(static_cast<bool>(w1));
@@ -265,25 +278,27 @@ TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
     EXPECT_GT(w1.getPixelSize().getWidth(), 0u);
 
     const auto h1 = w1.getNativeHandle();
-    ASSERT_TRUE(h1.has_value());
-    ASSERT_TRUE(std::holds_alternative<lwin::win32::WindowHandle>(*h1));
-    const auto & win32_h1 = std::get<lwin::win32::WindowHandle>(*h1);
-    EXPECT_NE(win32_h1.getHInstance(), nullptr);
-    EXPECT_NE(win32_h1.getHwnd(), nullptr);
+    ASSERT_TRUE(lwin::platform::is_valid(h1));
+    const auto [hinstance, hwnd1] = h1;
+    EXPECT_NE(hinstance, nullptr);
+    EXPECT_NE(hwnd1, nullptr);
+    EXPECT_EQ(h1.getHInstance(), hinstance);
+    EXPECT_EQ(h1.getHwnd(), hwnd1);
 
-    auto w2_exp = disp.createWindow(hidden_info);
+    auto w2_exp = disp.createWindow(hidden_options);
     ASSERT_TRUE(w2_exp.has_value());
     auto w2 = std::move(*w2_exp);
     EXPECT_NE(w1.getId(), w2.getId());
     EXPECT_EQ(disp.getActiveWindowCount(), 2u);
-    EXPECT_EQ(disp.createWindow(hidden_info).error(), lwin::errc::window_limit_reached);
+    EXPECT_EQ(disp.createWindow(hidden_options).error(), lwin::errc::window_limit_reached);
 
     const lwin::WindowId old_id = w1.getId();
     EXPECT_FALSE(static_cast<bool>(w1.destroy()));
     EXPECT_FALSE(static_cast<bool>(w1));
+    EXPECT_FALSE(w1.getNativeHandle().isValid());
     EXPECT_EQ(disp.getActiveWindowCount(), 1u);
 
-    auto w3_ok = disp.createWindow(hidden_info);
+    auto w3_ok = disp.createWindow(hidden_options);
     ASSERT_TRUE(w3_ok.has_value());
     EXPECT_NE(w3_ok->getId(), old_id);
     EXPECT_EQ(disp.getActiveWindowCount(), 2u);
@@ -303,7 +318,7 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
         auto disp = std::move(*disp_exp);
         ASSERT_TRUE(disp.isOwnerThread());
 
-        auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"worker-owned"}.setLogicalSize({320u, 200u}).addFlags(lwin::WindowFlags::eHidden));
+        auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("worker-owned").setLogicalSize({320u, 200u}).addFlags(lwin::WindowFlags::eHidden));
         ASSERT_TRUE(win_exp.has_value());
         auto win = std::move(*win_exp);
 
@@ -331,7 +346,7 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
     const auto snap = shared_window_p->getStateSnapshot();
     EXPECT_GT(snap.getPixelSize().getWidth(), 0u);
     EXPECT_GE(snap.getResizeEpoch(), 1u);
-    EXPECT_TRUE(shared_window_p->getNativeHandle().has_value());
+    EXPECT_TRUE(shared_window_p->getNativeHandle().isValid());
 
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     stop_requested.store(true, std::memory_order_release);
@@ -356,10 +371,10 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
 
-    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"input-test"}.setLogicalSize({300u, 200u}).addFlags(lwin::WindowFlags::eHidden));
+    auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("input-test").setLogicalSize({300u, 200u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value());
     auto win = std::move(*win_exp);
-    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).getHwnd());
+    HWND hwnd = static_cast<HWND>(win.getNativeHandle().getHwnd());
     ASSERT_NE(hwnd, nullptr);
 
     const std::uint64_t epoch_before = win.getResizeEpoch();
@@ -416,28 +431,29 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
 
     stdr::for_each(consumed, [&](const lwin::TimedEvent & ev) {
         const auto & [base_ev, ts] = ev;
-        EXPECT_EQ(base_ev.getWindowId(), win.getId());
+        const auto & [win_id, payload] = base_ev;
+        EXPECT_EQ(win_id, win.getId());
         EXPECT_NE(ts, lwin::TimedEvent::clock_t::time_point {});
-        if (const auto * k = ev.getIf<lwin::KeyPressedEvent>()) {
+        if (const auto * k = std::get_if<lwin::KeyPressedEvent>(&payload)) {
             if (k->getKey() == lwin::KeyCode::eW) { saw_w_down = true; }
             if (k->getKey() == lwin::KeyCode::eRightShift) { saw_rshift = true; }
             if (k->getKey() == lwin::KeyCode::eRightControl) { saw_rctrl = true; }
-        } else if (const auto * kr = ev.getIf<lwin::KeyRepeatEvent>()) {
+        } else if (const auto * kr = std::get_if<lwin::KeyRepeatEvent>(&payload)) {
             if (kr->getKey() == lwin::KeyCode::eW) { saw_w_repeat = true; }
-        } else if (const auto * ku = ev.getIf<lwin::KeyReleasedEvent>()) {
+        } else if (const auto * ku = std::get_if<lwin::KeyReleasedEvent>(&payload)) {
             if (ku->getKey() == lwin::KeyCode::eW) { saw_w_up = true; }
-        } else if (const auto * m = ev.getIf<lwin::PointerMoveEvent>()) {
+        } else if (const auto * m = std::get_if<lwin::PointerMoveEvent>(&payload)) {
             ++mouse_move_count;
             move_last_x = m->getX(); move_last_y = m->getY();
             move_accum_dx = m->getDeltaX(); move_accum_dy = m->getDeltaY();
-        } else if (const auto * bd = ev.getIf<lwin::MouseButtonPressedEvent>()) {
+        } else if (const auto * bd = std::get_if<lwin::MouseButtonPressedEvent>(&payload)) {
             if (bd->getButton() == lwin::MouseButton::eLeft) { saw_lmb_down = true; }
-        } else if (const auto * bu = ev.getIf<lwin::MouseButtonReleasedEvent>()) {
+        } else if (const auto * bu = std::get_if<lwin::MouseButtonReleasedEvent>(&payload)) {
             if (bu->getButton() == lwin::MouseButton::eLeft) { saw_lmb_up = true; }
-        } else if (const auto * s = ev.getIf<lwin::MouseScrollEvent>()) {
+        } else if (const auto * s = std::get_if<lwin::MouseScrollEvent>(&payload)) {
             if (s->getDeltaY() > 0.9f) { saw_vwheel = true; }
             if (s->getDeltaX() < -0.4f) { saw_hwheel = true; }
-        } else if (ev.is<lwin::CloseRequestedEvent>()) {
+        } else if (std::holds_alternative<lwin::CloseRequestedEvent>(payload)) {
             saw_close = true;
         }
     });
@@ -465,10 +481,10 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
         auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(2).setOverflowPolicy(policy));
         EXPECT_TRUE(disp_exp.has_value());
         auto disp = std::move(*disp_exp);
-        auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"overflow"}.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
+        auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("overflow").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
         EXPECT_TRUE(win_exp.has_value());
         auto win = std::move(*win_exp);
-        HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).getHwnd());
+        HWND hwnd = static_cast<HWND>(win.getNativeHandle().getHwnd());
 
         for (const std::uint16_t sc : std::array<std::uint16_t, 4> {0x1E, 0x30, 0x2E, 0x20}) {
             PostMessageW(hwnd, WM_KEYDOWN, 0, static_cast<LPARAM>(1u | (static_cast<std::uint64_t>(sc) << 16u)));
@@ -478,7 +494,7 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
         EXPECT_EQ(disp.getDroppedEventCount(), 2u);
 
         std::vector<lwin::KeyCode> keys;
-        for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return e.is<lwin::KeyPressedEvent>(); })) {
+        for (const auto & ev : disp.drainEvents() | stdv::filter([](const lwin::Event & e) { return std::holds_alternative<lwin::KeyPressedEvent>(e.getPayload()); })) {
             const auto & [win_id, payload] = ev;
             EXPECT_EQ(win_id, win.getId());
             keys.push_back(std::get<lwin::KeyPressedEvent>(payload).getKey());
@@ -502,7 +518,7 @@ TEST(Win32, CursorModeFullscreenAndWaitUntilTimeout)
     auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(32));
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
-    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"modes"}.setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
+    auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("modes").setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value());
     auto win = std::move(*win_exp);
 
@@ -529,10 +545,10 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(4));
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
-    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"ranges"}.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
+    auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("ranges").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value());
     auto win = std::move(*win_exp);
-    HWND hwnd = static_cast<HWND>(std::get<lwin::win32::WindowHandle>(*win.getNativeHandle()).getHwnd());
+    HWND hwnd = static_cast<HWND>(win.getNativeHandle().getHwnd());
 
     const auto post_key = [hwnd](std::uint16_t sc) {
         PostMessageW(hwnd, WM_KEYDOWN, 0, static_cast<LPARAM>(1u | (static_cast<std::uint64_t>(sc) << 16u)));
@@ -550,8 +566,9 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
 
     std::vector<lwin::KeyCode> partial;
     for (const auto & ev : disp.drainEvents(1)) {
-        ASSERT_TRUE(ev.is<lwin::KeyPressedEvent>());
-        partial.push_back(ev.getIf<lwin::KeyPressedEvent>()->getKey());
+        const auto * k = std::get_if<lwin::KeyPressedEvent>(&ev.getPayload());
+        ASSERT_NE(k, nullptr);
+        partial.push_back(k->getKey());
     }
     ASSERT_EQ(partial.size(), 1u);
     EXPECT_EQ(partial[0], lwin::KeyCode::eC);
@@ -560,9 +577,9 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     std::array<lwin::Event, 8> wrap_buf {};
     const auto remaining = disp.drainEvents(wrap_buf);
     ASSERT_EQ(remaining.size(), 3u);
-    EXPECT_EQ(remaining[0].getIf<lwin::KeyPressedEvent>()->getKey(), lwin::KeyCode::eD);
-    EXPECT_EQ(remaining[1].getIf<lwin::KeyPressedEvent>()->getKey(), lwin::KeyCode::eE);
-    EXPECT_EQ(remaining[2].getIf<lwin::KeyPressedEvent>()->getKey(), lwin::KeyCode::eF);
+    EXPECT_EQ(std::get<lwin::KeyPressedEvent>(remaining[0].getPayload()).getKey(), lwin::KeyCode::eD);
+    EXPECT_EQ(std::get<lwin::KeyPressedEvent>(remaining[1].getPayload()).getKey(), lwin::KeyCode::eE);
+    EXPECT_EQ(std::get<lwin::KeyPressedEvent>(remaining[2].getPayload()).getKey(), lwin::KeyCode::eF);
     EXPECT_TRUE(disp.drainEvents(wrap_buf).empty());
     EXPECT_TRUE(stdr::empty(disp.drainEvents()));
 }
@@ -609,10 +626,11 @@ TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
     EXPECT_GT(counting.getAllocCount(), 0u);
     counting.resetCounters();
 
-    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"PMR 固定内存 Linux 测试"}.setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
+    auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("PMR 固定内存 Linux 测试").setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value()) << win_exp.error().message();
     auto win = std::move(*win_exp);
 
+    EXPECT_FALSE(static_cast<bool>(win.setTitle({})));
     EXPECT_FALSE(static_cast<bool>(win.setTitle("更新后的 UTF-8 标题")));
     EXPECT_FALSE(static_cast<bool>(win.setLogicalSize({400u, 300u})));
     EXPECT_FALSE(static_cast<bool>(win.setPosition({50, 60})));
@@ -649,33 +667,34 @@ TEST(Linux, DisplayQueriesMultiWindowRecyclingAndNativeHandle)
     const auto queried = disp.queryDisplays(monitors);
     EXPECT_GE(queried.size(), 1u);
 
-    auto w1_exp = disp.createWindow(lwin::WindowCreateInfo {"w1"}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden));
-    auto w2_exp = disp.createWindow(lwin::WindowCreateInfo {"w2"}.setSizeRatio(0.25f, 0.25f).addFlags(lwin::WindowFlags::eHidden));
+    auto w1_exp = disp.createWindow(lwin::WindowOptions {}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden));
+    auto w2_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("w2").setSizeRatio(0.25f, 0.25f).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(w1_exp.has_value());
     ASSERT_TRUE(w2_exp.has_value());
     EXPECT_EQ(disp.getActiveWindowCount(), 2u);
 
-    auto w3_exp = disp.createWindow(lwin::WindowCreateInfo {"w3"}.addFlags(lwin::WindowFlags::eHidden));
+    auto w3_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("w3").addFlags(lwin::WindowFlags::eHidden));
     ASSERT_FALSE(w3_exp.has_value());
     EXPECT_EQ(w3_exp.error(), lwin::errc::window_limit_reached);
 
-    const auto handle_exp = w1_exp->getNativeHandle();
-    ASSERT_TRUE(handle_exp.has_value());
+    const auto handle = w1_exp->getNativeHandle();
+    ASSERT_TRUE(lwin::platform::is_valid(handle));
     if (kind == lwin::BackendKind::eWayland) {
-        ASSERT_TRUE(std::holds_alternative<lwin::wayland::WindowHandle>(*handle_exp));
-        const auto & h = std::get<lwin::wayland::WindowHandle>(*handle_exp);
-        EXPECT_NE(h.getDisplay(), nullptr);
-        EXPECT_NE(h.getSurface(), nullptr);
+        const auto * h = std::get_if<lwin::platform::WaylandWindowHandle>(&handle);
+        ASSERT_NE(h, nullptr);
+        EXPECT_NE(h->getDisplay(), nullptr);
+        EXPECT_NE(h->getSurface(), nullptr);
     } else {
-        ASSERT_TRUE(std::holds_alternative<lwin::xcb::WindowHandle>(*handle_exp));
-        const auto & h = std::get<lwin::xcb::WindowHandle>(*handle_exp);
-        EXPECT_NE(h.getConnection(), nullptr);
-        EXPECT_NE(h.getWindow(), 0u);
+        const auto * h = std::get_if<lwin::platform::XcbWindowHandle>(&handle);
+        ASSERT_NE(h, nullptr);
+        EXPECT_NE(h->getConnection(), nullptr);
+        EXPECT_NE(h->getWindow(), 0u);
     }
 
     EXPECT_FALSE(static_cast<bool>(w1_exp->destroy()));
+    EXPECT_FALSE(lwin::platform::is_valid(w1_exp->getNativeHandle()));
     EXPECT_EQ(disp.getActiveWindowCount(), 1u);
-    auto w4_exp = disp.createWindow(lwin::WindowCreateInfo {"w4"}.addFlags(lwin::WindowFlags::eHidden));
+    auto w4_exp = disp.createWindow(lwin::WindowOptions {}.addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(w4_exp.has_value());
     EXPECT_EQ(disp.getActiveWindowCount(), 2u);
 }
@@ -735,7 +754,7 @@ TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
     if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
     auto disp = std::move(*disp_exp);
 
-    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"linux-timed"}.setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
+    auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("linux-timed").setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
     ASSERT_TRUE(win_exp.has_value());
     auto win = std::move(*win_exp);
 
@@ -761,10 +780,11 @@ TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
     bool saw_cursor_mode = false;
     for (const auto & ev : disp.drainEvents()) {
         const auto & [base_ev, ts] = ev;
-        EXPECT_EQ(base_ev.getWindowId(), win.getId());
+        const auto & [win_id, payload] = base_ev;
+        EXPECT_EQ(win_id, win.getId());
         EXPECT_NE(ts, lwin::TimedEvent::clock_t::time_point {});
-        if (ev.is<lwin::ResizeEvent>()) { saw_resize = true; }
-        if (ev.is<lwin::CursorModeChangedEvent>()) { saw_cursor_mode = true; }
+        if (std::holds_alternative<lwin::ResizeEvent>(payload)) { saw_resize = true; }
+        if (std::holds_alternative<lwin::CursorModeChangedEvent>(payload)) { saw_cursor_mode = true; }
     }
     EXPECT_TRUE(saw_resize);
     EXPECT_TRUE(saw_cursor_mode);
@@ -786,9 +806,9 @@ TEST(Linux, PlatformOptionsBackendPreferenceAndAppId)
         xcb_opts.setMaxWindows(1).setEventQueueCapacity(16).platformOptions().setBackendPreference(Pref::eXcbOnly);
         if (auto disp_exp = lwin::Display::create(std::move(xcb_opts))) {
             EXPECT_EQ(disp_exp->getBackendKind(), lwin::BackendKind::eXcb);
-            lwin::WindowCreateInfo info {"xcb-app-id"};
-            info.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
-            EXPECT_TRUE(disp_exp->createWindow(info).has_value());
+            lwin::WindowOptions win_options;
+            win_options.setTitle("xcb-app-id").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
+            EXPECT_TRUE(disp_exp->createWindow(win_options).has_value());
         }
     }
     {
@@ -796,9 +816,9 @@ TEST(Linux, PlatformOptionsBackendPreferenceAndAppId)
         wl_opts.setMaxWindows(1).setEventQueueCapacity(16).platformOptions().setBackendPreference(Pref::eWaylandOnly);
         if (auto disp_exp = lwin::Display::create(std::move(wl_opts))) {
             EXPECT_EQ(disp_exp->getBackendKind(), lwin::BackendKind::eWayland);
-            lwin::WindowCreateInfo info {"wl-app-id"};
-            info.setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
-            EXPECT_TRUE(disp_exp->createWindow(info).has_value());
+            lwin::WindowOptions win_options;
+            win_options.setTitle("wl-app-id").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
+            EXPECT_TRUE(disp_exp->createWindow(win_options).has_value());
         }
     }
 }

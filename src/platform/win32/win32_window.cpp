@@ -357,8 +357,8 @@ using namespace win32_detail;
 
 std::error_code window_create(
     PlatformDisplayStorage & display_storage, PlatformWindowStorage & win_storage, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
-    WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
+    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & disp = display_of(display_storage);
     auto * win = std::construct_at(reinterpret_cast<Win32WindowData *>(win_storage.m_bytes));
@@ -366,12 +366,12 @@ std::error_code window_create(
     win->m_host = host;
     win->m_id = id;
     win->m_slot_index = slot_index;
-    win->m_resizable = has_flags(info.getFlags(), WindowFlags::eResizable);
-    win->m_borderless = has_flags(info.getFlags(), WindowFlags::eBorderless);
-    win->m_high_dpi = has_flags(info.getFlags(), WindowFlags::eHighDpi);
+    win->m_resizable = has_flags(options.getFlags(), WindowFlags::eResizable);
+    win->m_borderless = has_flags(options.getFlags(), WindowFlags::eBorderless);
+    win->m_high_dpi = has_flags(options.getFlags(), WindowFlags::eHighDpi);
     win->m_suppress_events = true;
-    if (const auto min_sz = info.getMinSize()) { win->m_min_size = *min_sz; win->m_has_min_size = true; }
-    if (const auto max_sz = info.getMaxSize()) { win->m_max_size = *max_sz; win->m_has_max_size = true; }
+    if (const auto min_sz = options.getMinSize()) { win->m_min_size = *min_sz; win->m_has_min_size = true; }
+    if (const auto max_sz = options.getMaxSize()) { win->m_max_size = *max_sz; win->m_has_max_size = true; }
 
     const DisplayInfo primary = get_primary_display(display_storage).value_or(DisplayInfo {
         .m_pixel_size = config::k_fallback_display_pixel_size,
@@ -382,17 +382,17 @@ std::error_code window_create(
     const float initial_scale = primary.m_scale.m_x > 0.0f ? primary.m_scale.m_x : 1.0f;
     const auto initial_dpi = static_cast<UINT>(std::round(initial_scale * 96.0f));
     win->m_state.m_scale = {initial_scale, initial_scale};
-    win->m_state.m_cursor_mode = info.getCursorMode();
+    win->m_state.m_cursor_mode = options.getCursorMode();
 
     std::uint32_t client_px_w = 0, client_px_h = 0;
-    if (const auto ratio = info.getSizeRatio()) {
+    if (const auto ratio = options.getSizeRatio()) {
         const std::uint32_t base_w = primary.m_work_size.m_width > 0 ? primary.m_work_size.m_width : primary.m_pixel_size.m_width;
         const std::uint32_t base_h = primary.m_work_size.m_height > 0 ? primary.m_work_size.m_height : primary.m_pixel_size.m_height;
         client_px_w = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::round(static_cast<float>(base_w) * ratio->first)));
         client_px_h = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::round(static_cast<float>(base_h) * ratio->second)));
     } else {
-        client_px_w = scale_logical_to_pixel(info.getLogicalSize().m_width, initial_scale);
-        client_px_h = scale_logical_to_pixel(info.getLogicalSize().m_height, initial_scale);
+        client_px_w = scale_logical_to_pixel(options.getLogicalSize().m_width, initial_scale);
+        client_px_h = scale_logical_to_pixel(options.getLogicalSize().m_height, initial_scale);
     }
 
     const DWORD style = compute_windowed_style(win->m_resizable, win->m_borderless);
@@ -403,7 +403,7 @@ std::error_code window_create(
     const int outer_h = static_cast<int>(rect.bottom - rect.top);
 
     int pos_x = CW_USEDEFAULT, pos_y = CW_USEDEFAULT;
-    if (const auto pos = info.getPosition()) {
+    if (const auto pos = options.getPosition()) {
         pos_x = static_cast<int>(pos->m_x) + static_cast<int>(rect.left);
         pos_y = static_cast<int>(pos->m_y) + static_cast<int>(rect.top);
     } else if (primary.m_work_size.m_width > 0 and primary.m_work_size.m_height > 0) {
@@ -412,7 +412,7 @@ std::error_code window_create(
     }
 
     std::array<wchar_t, 512> title_buf {};
-    utf8_to_utf16(info.getTitle(), title_buf.data(), title_buf.size());
+    utf8_to_utf16(options.getTitle(), title_buf.data(), title_buf.size());
     HWND hwnd = CreateWindowExW(ex_style, disp.m_class_name, title_buf.data(), style, pos_x, pos_y, outer_w, outer_h, nullptr, nullptr, disp.m_hinstance, win);
     if (not hwnd) { std::destroy_at(win); return make_error_code(errc::window_creation_failed); }
     win->m_hwnd = hwnd;
@@ -420,10 +420,10 @@ std::error_code window_create(
     const float actual_scale = static_cast<float>(query_window_dpi(disp, hwnd)) / 96.0f;
     win->m_state.m_scale = {actual_scale, actual_scale};
     refresh_client_geometry(*win);
-    if (has_flags(info.getFlags(), WindowFlags::eFullscreen)) { (void)window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
-    if (not has_flags(info.getFlags(), WindowFlags::eHidden)) {
-        const int show_cmd = has_flags(info.getFlags(), WindowFlags::eMinimized) ? SW_SHOWMINIMIZED
-            : (has_flags(info.getFlags(), WindowFlags::eMaximized) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+    if (has_flags(options.getFlags(), WindowFlags::eFullscreen)) { (void)window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
+    if (not has_flags(options.getFlags(), WindowFlags::eHidden)) {
+        const int show_cmd = has_flags(options.getFlags(), WindowFlags::eMinimized) ? SW_SHOWMINIMIZED
+            : (has_flags(options.getFlags(), WindowFlags::eMaximized) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
         ShowWindow(hwnd, show_cmd);
         win->m_state.m_visible = true;
         win->m_state.m_focused = (GetForegroundWindow() == hwnd);
@@ -434,7 +434,7 @@ std::error_code window_create(
     win->m_suppress_events = false;
     publish_state(*win);
     sync_cursor_capture(*win);
-    out_handle = win32::WindowHandle {.m_hinstance = static_cast<void *>(disp.m_hinstance), .m_hwnd = static_cast<void *>(hwnd)};
+    out_handle = win::platform::WindowHandle {.m_hinstance = static_cast<void *>(disp.m_hinstance), .m_hwnd = static_cast<void *>(hwnd)};
     out_initial_state = win->m_state;
     return {};
 }

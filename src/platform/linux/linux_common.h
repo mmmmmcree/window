@@ -110,9 +110,9 @@ inline DisplayInfo make_fallback_display_info() noexcept
     };
 }
 
-inline LogicalSize resolve_initial_logical_size(const WindowCreateInfo & info, const DisplayInfo & primary) noexcept
+inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, const DisplayInfo & primary) noexcept
 {
-    if (const auto ratio = info.getSizeRatio()) {
+    if (const auto ratio = options.getSizeRatio()) {
         const float scale = primary.m_scale.m_x > 0.0f ? primary.m_scale.m_x : 1.0f;
         const std::uint32_t work_w = primary.m_work_size.m_width > 0u ? primary.m_work_size.m_width : primary.m_pixel_size.m_width;
         const std::uint32_t work_h = primary.m_work_size.m_height > 0u ? primary.m_work_size.m_height : primary.m_pixel_size.m_height;
@@ -120,7 +120,7 @@ inline LogicalSize resolve_initial_logical_size(const WindowCreateInfo & info, c
         const auto ph = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_h) * ratio->second)));
         return {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
     }
-    return info.getLogicalSize();
+    return options.getLogicalSize();
 }
 
 } // namespace lcf::win::details::platform::linux_detail

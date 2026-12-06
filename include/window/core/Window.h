@@ -1,13 +1,12 @@
 #pragma once
 
-#include <window/WindowHandle.h>
 #include <window/config/macros.h>
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 #include <window/export.h>
+#include <window/platform/WindowHandle.h>
 
 #include <cstdint>
-#include <expected>
 #include <memory>
 #include <string_view>
 #include <system_error>
@@ -35,7 +34,7 @@ public:
     LCF_WINDOW_API explicit operator bool() const noexcept;
 public:
     WindowId getId() const noexcept { return m_id; }
-    LCF_WINDOW_API std::expected<WindowHandle, std::error_code> getNativeHandle() const noexcept;
+    LCF_WINDOW_API platform::WindowHandle getNativeHandle() const noexcept;
     LCF_WINDOW_API WindowStateSnapshot getStateSnapshot() const noexcept;
     LCF_WINDOW_API PixelSize getPixelSize() const noexcept;
     LCF_WINDOW_API LogicalSize getLogicalSize() const noexcept;

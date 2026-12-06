@@ -74,29 +74,6 @@ using lcf::win::event_source_c;
 using lcf::win::AnyWakeableRef;
 using lcf::win::AnyLiveResizeObserverRef;
 
-// Native WSI handles
-namespace win32 {
-using lcf::win::win32::WindowHandle;
-} // namespace win32
-
-namespace xcb {
-using lcf::win::xcb::WindowHandle;
-} // namespace xcb
-
-namespace xlib {
-using lcf::win::xlib::WindowHandle;
-} // namespace xlib
-
-namespace wayland {
-using lcf::win::wayland::WindowHandle;
-} // namespace wayland
-
-namespace metal {
-using lcf::win::metal::WindowHandle;
-} // namespace metal
-
-using lcf::win::WindowHandle;
-
 // Events
 using lcf::win::CloseRequestedEvent;
 using lcf::win::ResizeEvent;
@@ -126,10 +103,16 @@ using lcf::win::TimedEvent;
 namespace platform {
 using lcf::win::platform::DisplayOptions;
 using lcf::win::platform::WindowOptions;
+#if defined(__linux__)
+using lcf::win::platform::XcbWindowHandle;
+using lcf::win::platform::WaylandWindowHandle;
+#endif
+using lcf::win::platform::WindowHandle;
+using lcf::win::platform::is_valid;
 } // namespace platform
 
 using lcf::win::DisplayOptions;
-using lcf::win::WindowCreateInfo;
+using lcf::win::WindowOptions;
 using lcf::win::EventDrainView;
 using lcf::win::Window;
 using lcf::win::BasicDisplay;

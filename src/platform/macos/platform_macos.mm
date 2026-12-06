@@ -731,16 +731,16 @@ void wake(PlatformDisplayStorage &) noexcept
 
 std::error_code window_create(
     PlatformDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
-    WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
+    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     @autoreleasepool {
         auto & d = as_disp(display);
         if (not d.m_initialized) { return make_error_code(errc::platform_init_failed); }
 
         NSScreen * primary_screen = [NSScreen mainScreen] ?: ([NSScreen screens].count > 0 ? [NSScreen screens][0] : nil);
-        LogicalSize logical_size = info.getLogicalSize();
-        if (const auto ratio = info.getSizeRatio()) {
+        LogicalSize logical_size = options.getLogicalSize();
+        if (const auto ratio = options.getSizeRatio()) {
             const NSRect work = primary_screen ? primary_screen.visibleFrame : NSMakeRect(0, 0, config::k_fallback_display_pixel_size.m_width, config::k_fallback_display_pixel_size.m_height);
             logical_size = {
                 static_cast<std::uint32_t>(std::max<long>(1L, std::lround(work.size.width * ratio->first))),
@@ -748,11 +748,11 @@ std::error_code window_create(
             };
         }
 
-        const bool borderless = has_flags(info.getFlags(), WindowFlags::eBorderless);
-        const bool resizable = has_flags(info.getFlags(), WindowFlags::eResizable);
-        const bool hidden = has_flags(info.getFlags(), WindowFlags::eHidden);
-        const bool fullscreen = has_flags(info.getFlags(), WindowFlags::eFullscreen);
-        const bool high_dpi = has_flags(info.getFlags(), WindowFlags::eHighDpi);
+        const bool borderless = has_flags(options.getFlags(), WindowFlags::eBorderless);
+        const bool resizable = has_flags(options.getFlags(), WindowFlags::eResizable);
+        const bool hidden = has_flags(options.getFlags(), WindowFlags::eHidden);
+        const bool fullscreen = has_flags(options.getFlags(), WindowFlags::eFullscreen);
+        const bool high_dpi = has_flags(options.getFlags(), WindowFlags::eHighDpi);
 
         const NSWindowStyleMask style = compute_window_style(borderless, resizable);
         NSRect content_rect = NSMakeRect(0, 0, logical_size.m_width, logical_size.m_height);
@@ -771,7 +771,7 @@ std::error_code window_create(
         win->m_resizable = resizable;
         win->m_borderless = borderless;
         win->m_high_dpi = high_dpi;
-        win->m_fullscreen_style = info.getPlatformOptions().getFullscreenStyle();
+        win->m_fullscreen_style = options.getPlatformOptions().getFullscreenStyle();
         if (win->m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
             [ns_win setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
         }
@@ -791,29 +791,29 @@ std::error_code window_create(
         [ns_win setDelegate:delegate];
         [ns_win setAcceptsMouseMovedEvents:YES];
         [ns_win setReleasedWhenClosed:NO];
-        if (const auto min_sz = info.getMinSize()) { [ns_win setContentMinSize:NSMakeSize(min_sz->m_width, min_sz->m_height)]; }
-        if (const auto max_sz = info.getMaxSize()) { [ns_win setContentMaxSize:NSMakeSize(max_sz->m_width, max_sz->m_height)]; }
+        if (const auto min_sz = options.getMinSize()) { [ns_win setContentMinSize:NSMakeSize(min_sz->m_width, min_sz->m_height)]; }
+        if (const auto max_sz = options.getMaxSize()) { [ns_win setContentMaxSize:NSMakeSize(max_sz->m_width, max_sz->m_height)]; }
 
-        if (const auto pos = info.getPosition()) {
+        if (const auto pos = options.getPosition()) {
             [ns_win setFrameOrigin:top_left_pos_to_cocoa_origin(*pos, ns_win.frame.size)];
         } else {
             [ns_win center];
         }
 
-        const auto title_sv = info.getTitle();
-        NSString * title_str = [[NSString alloc] initWithBytes:title_sv.data() length:title_sv.size() encoding:NSUTF8StringEncoding];
+        const auto title_sv = options.getTitle();
+        NSString * title_str = title_sv.empty() ? @"" : [[NSString alloc] initWithBytes:title_sv.data() length:title_sv.size() encoding:NSUTF8StringEncoding];
         if (title_str) { [ns_win setTitle:title_str]; }
 
         win->m_state.m_resize_epoch = 1u;
-        win->m_state.m_cursor_mode = info.getCursorMode();
+        win->m_state.m_cursor_mode = options.getCursorMode();
         win->m_state.m_visible = not hidden;
         sync_metal_layer_geometry(*win);
 
         if (fullscreen) { (void)window_set_mode(display, win_storage, WindowMode::eBorderlessFullscreen); }
-        else if (has_flags(info.getFlags(), WindowFlags::eMaximized)) { [ns_win zoom:nil]; win->m_state.m_maximized = true; }
+        else if (has_flags(options.getFlags(), WindowFlags::eMaximized)) { [ns_win zoom:nil]; win->m_state.m_maximized = true; }
 
         if (not hidden) {
-            if (has_flags(info.getFlags(), WindowFlags::eMinimized)) {
+            if (has_flags(options.getFlags(), WindowFlags::eMinimized)) {
                 [ns_win orderFront:nil];
                 [ns_win miniaturize:nil];
                 win->m_state.m_minimized = true;
@@ -827,7 +827,7 @@ std::error_code window_create(
         sync_metal_layer_geometry(*win);
         sync_cursor_capture(*win);
 
-        out_handle = metal::WindowHandle {
+        out_handle = win::platform::WindowHandle {
             .m_layer = (__bridge const void *)win->m_metal_layer,
             .m_ns_window = (__bridge void *)win->m_ns_window,
             .m_ns_view = (__bridge void *)win->m_view,
@@ -897,7 +897,7 @@ std::error_code window_set_title(PlatformDisplayStorage &, PlatformWindowStorage
     @autoreleasepool {
         auto & win = as_win(win_storage);
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
-        NSString * title_str = [[NSString alloc] initWithBytes:utf8_title.data() length:utf8_title.size() encoding:NSUTF8StringEncoding];
+        NSString * title_str = utf8_title.empty() ? @"" : [[NSString alloc] initWithBytes:utf8_title.data() length:utf8_title.size() encoding:NSUTF8StringEncoding];
         [win.m_ns_window setTitle:(title_str ?: @"")];
         return {};
     }

@@ -48,13 +48,12 @@ Window::operator bool() const noexcept
     return display_sp and display_sp->findLiveSlot(m_slot_index, m_id) != nullptr;
 }
 
-std::expected<WindowHandle, std::error_code> Window::getNativeHandle() const noexcept
+platform::WindowHandle Window::getNativeHandle() const noexcept
 {
     const auto display_sp = m_display_impl_wp.lock();
-    if (not display_sp) { return std::unexpected(make_error_code(errc::window_not_created)); }
+    if (not display_sp) { return {}; }
     const auto * slot_p = display_sp->findLiveSlot(m_slot_index, m_id);
-    if (not slot_p) { return std::unexpected(make_error_code(errc::window_not_created)); }
-    return slot_p->m_native_handle;
+    return slot_p ? slot_p->m_native_handle : platform::WindowHandle {};
 }
 
 WindowStateSnapshot Window::getStateSnapshot() const noexcept

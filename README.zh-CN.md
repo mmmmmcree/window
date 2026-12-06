@@ -7,7 +7,7 @@
 ## 核心特性
 
 * **无第三方依赖**：直接调用操作系统原生接口，后端按平台拆分为 `src/platform/{win32,linux,macos}/`——Win32（`user32`/`gdi32` + Raw Input）、Linux（零编译期 `-dev` 依赖，运行时 `dlopen` 自动调度 Wayland 与 XCB）、macOS（Objective-C++ Cocoa + `CAMetalLayer`），不耦合 SDL、GLFW 或任何图形上下文。
-* **图形 API 无关的原生句柄**：通过 `std::variant` 导出 `WindowHandle`（`win32` / `xcb` / `xlib` / `wayland` / `metal`），可直接用于 Vulkan、Direct3D 12、Metal、WebGPU，`include/window/` 绝不泄漏任何 OS 头文件。
+* **图形 API 无关的原生句柄**：通过编译期隔离的 `platform::WindowHandle`（Win32 `HWND`/`HINSTANCE`、macOS `CAMetalLayer`/`NSWindow`/`NSView`、Linux `Xcb`/`Wayland`）导出原生窗口句柄，可直接用于 Vulkan、Direct3D 12、Metal、WebGPU，`include/window/` 绝不泄漏任何 OS 头文件。
 * **零内置线程（外部协同驱动）**：库内不创建任何 `std::thread`。Owner 线程驱动 `driveOne()` / `pumpEvents()`，空闲时在 `waitUntil(deadline)` 中以 OS 原生原语 0% CPU 休眠；任意线程均可调用 `wake()`（满足 `wakeable_c` / `lcf::async::wakeable_c`）、从有界环形缓冲区消费事件或无锁读取完整一致的 `WindowStateSnapshot`。
 * **固定 `std::pmr::memory_resource`（稳态零堆分配）**：`DisplayOptions::getStorageRequirements()` 精确计算 `Display`、窗口槽位池与事件环形队列所需的字节数与对齐。
 * **v1 窗口与输入能力**：
@@ -39,6 +39,7 @@ cmake --build build/clang --config Debug --target window_sandbox
 #include <array>
 #include <chrono>
 #include <memory_resource>
+#include <variant>
 #include <vector>
 
 int main()
@@ -57,7 +58,7 @@ int main()
     auto display = std::move(*display_exp);
 
     auto window_exp = display.createWindow(
-        lcf::win::WindowCreateInfo {"lcf::win 示例"}.setSizeRatio(0.5f, 0.5f));
+        lcf::win::WindowOptions {}.setTitle("lcf::win 示例").setSizeRatio(0.5f, 0.5f));
     if (not window_exp) { return 1; }
     auto window = std::move(*window_exp);
 
@@ -69,7 +70,7 @@ int main()
     while (running) {
         (void)display.pumpEvents();
         for (const auto & ev : display.drainEvents(batch)) {
-            if (ev.is<lcf::win::CloseRequestedEvent>()) { running = false; }
+            if (std::holds_alternative<lcf::win::CloseRequestedEvent>(ev.getPayload())) { running = false; }
         }
         if (running and display.canWait()) {
             (void)display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));

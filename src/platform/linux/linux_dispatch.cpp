@@ -175,13 +175,13 @@ void wake(PlatformDisplayStorage & storage) noexcept
 
 std::error_code window_create(
     PlatformDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
-    WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
+    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & slot = as_linux_display(display);
     switch (slot.m_backend_kind) {
-        case BackendKind::eWayland: { return linux_wayland::window_create(slot, win, host, slot_index, id, info, out_handle, out_initial_state); }
-        case BackendKind::eXcb: { return linux_xcb::window_create(slot, win, host, slot_index, id, info, out_handle, out_initial_state); }
+        case BackendKind::eWayland: { return linux_wayland::window_create(slot, win, host, slot_index, id, options, out_handle, out_initial_state); }
+        case BackendKind::eXcb: { return linux_xcb::window_create(slot, win, host, slot_index, id, options, out_handle, out_initial_state); }
         default: { return make_error_code(errc::platform_not_supported); }
     }
 }

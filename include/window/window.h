@@ -1,7 +1,6 @@
 #pragma once
 
 #include <window/WindowEvent.h>
-#include <window/WindowHandle.h>
 #include <window/config/defaults.h>
 #include <window/config/macros.h>
 #include <window/core/Display.h>
@@ -12,6 +11,7 @@
 #include <window/declarations/structs.h>
 #include <window/export.h>
 #include <window/options.h>
+#include <window/platform/WindowHandle.h>
 #include <window/platform/options.h>
 #include <window/utils/AnyLiveResizeObserverRef.h>
 #include <window/utils/AnyWakeableRef.h>

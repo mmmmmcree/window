@@ -80,23 +80,18 @@ private:
     platform::DisplayOptions m_platform_display_options {};
 };
 
-class WindowCreateInfo
+class WindowOptions
 {
-    using Self = WindowCreateInfo;
+    using Self = WindowOptions;
 public:
-    ~WindowCreateInfo() noexcept = default;
-    WindowCreateInfo() noexcept = default;
-    explicit WindowCreateInfo(
-        std::string_view title,
-        LogicalSize logical_size = config::k_default_window_logical_size,
-        WindowFlags flags = config::k_default_window_flags) :
-        m_title(title), m_logical_size(logical_size), m_flags(flags) {}
-    WindowCreateInfo(const WindowCreateInfo &) = default;
-    WindowCreateInfo(WindowCreateInfo &&) noexcept = default;
-    WindowCreateInfo & operator=(const WindowCreateInfo &) = default;
-    WindowCreateInfo & operator=(WindowCreateInfo &&) noexcept = default;
+    ~WindowOptions() noexcept = default;
+    WindowOptions() noexcept = default;
+    WindowOptions(const WindowOptions &) = default;
+    WindowOptions(WindowOptions &&) noexcept = default;
+    WindowOptions & operator=(const WindowOptions &) = default;
+    WindowOptions & operator=(WindowOptions &&) noexcept = default;
 public:
-    Self & setTitle(std::string_view utf8_title) { m_title.assign(utf8_title.data(), utf8_title.size()); return *this; }
+    Self & setTitle(std::string_view utf8_title) { m_title.assign(utf8_title); return *this; }
     Self & setLogicalSize(LogicalSize size) noexcept { m_logical_size = size; m_size_ratio.reset(); return *this; }
     Self & setSizeRatio(float width_ratio, float height_ratio) noexcept { m_size_ratio = std::pair {width_ratio, height_ratio}; return *this; }
     Self & setPosition(Position position) noexcept { m_position = position; return *this; }

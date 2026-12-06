@@ -1004,14 +1004,14 @@ void wake(LinuxDisplayStorage & storage) noexcept
 
 std::error_code window_create(
     LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
-    WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
+    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & d = as_disp(display);
     if (not d.m_wl_display or not d.m_compositor or not d.m_xdg_wm_base) { return make_error_code(errc::platform_init_failed); }
 
     const DisplayInfo primary = get_primary_display(display).value_or(make_fallback_display_info());
-    const LogicalSize logical_size = resolve_initial_logical_size(info, primary);
+    const LogicalSize logical_size = resolve_initial_logical_size(options, primary);
     const float scale = primary.m_scale.m_x > 0.0f ? primary.m_scale.m_x : 1.0f;
     const PixelSize pixel_size {scale_logical_to_pixel(logical_size.m_width, scale), scale_logical_to_pixel(logical_size.m_height, scale)};
 
@@ -1044,24 +1044,24 @@ std::error_code window_create(
     win->m_host = host;
     win->m_slot_index = slot_index;
     win->m_id = id;
-    win->m_min_size = info.getMinSize().value_or(LogicalSize {});
-    win->m_max_size = info.getMaxSize().value_or(LogicalSize {});
-    win->m_resizable = has_flags(info.getFlags(), WindowFlags::eResizable);
-    win->m_borderless = has_flags(info.getFlags(), WindowFlags::eBorderless);
+    win->m_min_size = options.getMinSize().value_or(LogicalSize {});
+    win->m_max_size = options.getMaxSize().value_or(LogicalSize {});
+    win->m_resizable = has_flags(options.getFlags(), WindowFlags::eResizable);
+    win->m_borderless = has_flags(options.getFlags(), WindowFlags::eBorderless);
 
-    const bool hidden = has_flags(info.getFlags(), WindowFlags::eHidden);
-    const bool fullscreen = has_flags(info.getFlags(), WindowFlags::eFullscreen);
-    const bool maximized = has_flags(info.getFlags(), WindowFlags::eMaximized);
+    const bool hidden = has_flags(options.getFlags(), WindowFlags::eHidden);
+    const bool fullscreen = has_flags(options.getFlags(), WindowFlags::eFullscreen);
+    const bool maximized = has_flags(options.getFlags(), WindowFlags::eMaximized);
     win->m_state = WindowStateSnapshot {
         .m_pixel_size = pixel_size,
         .m_logical_size = logical_size,
         .m_position = {0, 0},
         .m_scale = {scale, scale},
         .m_resize_epoch = 1u,
-        .m_cursor_mode = info.getCursorMode(),
+        .m_cursor_mode = options.getCursorMode(),
         .m_visible = not hidden,
         .m_focused = false,
-        .m_minimized = has_flags(info.getFlags(), WindowFlags::eMinimized),
+        .m_minimized = has_flags(options.getFlags(), WindowFlags::eMinimized),
         .m_maximized = maximized,
         .m_fullscreen = fullscreen,
         .m_close_requested = false,
@@ -1071,9 +1071,9 @@ std::error_code window_create(
     add_listener(*d.m_api_p, xdg_surf, k_xdg_surface_listener, win);
     add_listener(*d.m_api_p, toplevel, k_xdg_toplevel_listener, win);
 
-    (void)window_set_title(display, win_storage, info.getTitle());
+    (void)window_set_title(display, win_storage, options.getTitle());
     {
-        const std::string_view app_id = info.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : info.getPlatformOptions().getAppId();
+        const std::string_view app_id = options.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : options.getPlatformOptions().getAppId();
         const auto ver = d.m_api_p->proxy_get_version(as_proxy(toplevel));
         if (app_id.size() < 256u) {
             std::array<char, 256> app_buf {};
@@ -1106,7 +1106,7 @@ std::error_code window_create(
     wl_surface_commit(*d.m_api_p, surface);
     (void)d.m_api_p->display_roundtrip(d.m_wl_display);
 
-    out_handle = wayland::WindowHandle {.m_display = d.m_wl_display, .m_surface = surface};
+    out_handle = win::platform::WaylandWindowHandle {.m_display = d.m_wl_display, .m_surface = surface};
     out_initial_state = win->m_state;
     return {};
 }

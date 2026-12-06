@@ -55,7 +55,7 @@ public:
     LCF_WINDOW_API std::size_t getDisplayCount() const noexcept;
     LCF_WINDOW_API std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept;
     LCF_WINDOW_API std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept;
-    LCF_WINDOW_API std::expected<Window, std::error_code> createWindow(const WindowCreateInfo & info) noexcept;
+    LCF_WINDOW_API std::expected<Window, std::error_code> createWindow(const WindowOptions & options) noexcept;
     LCF_WINDOW_API StepReport driveOne() noexcept;
     LCF_WINDOW_API StepReport pumpEvents(std::size_t max_count) noexcept;
     LCF_WINDOW_API std::error_code waitUntil(clock_t::time_point deadline) noexcept;
@@ -113,7 +113,7 @@ public:
     std::size_t getDisplayCount() const noexcept { return m_display_core.getDisplayCount(); }
     std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept { return m_display_core.getDisplay(index); }
     std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept { return m_display_core.queryDisplays(out); }
-    std::expected<Window, std::error_code> createWindow(const WindowCreateInfo & info = {}) noexcept { return m_display_core.createWindow(info); }
+    std::expected<Window, std::error_code> createWindow(const WindowOptions & options = {}) noexcept { return m_display_core.createWindow(options); }
     StepReport driveOne() noexcept { return m_display_core.driveOne(); }
     StepReport pumpEvents(std::size_t max_count = 0) noexcept { return m_display_core.pumpEvents(max_count); }
     std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept { return m_display_core.waitUntil(deadline); }

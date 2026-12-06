@@ -885,19 +885,19 @@ void wake(LinuxDisplayStorage & storage) noexcept
 
 std::error_code window_create(
     LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
-    WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
+    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & d = as_disp(display);
     if (not d.m_connection or not d.m_screen) { return make_error_code(errc::platform_init_failed); }
 
     const DisplayInfo primary = get_primary_display(display).value_or(make_fallback_display_info());
-    const LogicalSize logical_size = resolve_initial_logical_size(info, primary);
+    const LogicalSize logical_size = resolve_initial_logical_size(options, primary);
     const PixelSize pixel_size {
         scale_logical_to_pixel(logical_size.m_width, d.m_dpi_scale),
         scale_logical_to_pixel(logical_size.m_height, d.m_dpi_scale),
     };
-    const Position pos = info.getPosition().value_or(Position {
+    const Position pos = options.getPosition().value_or(Position {
         primary.m_work_origin.m_x + static_cast<std::int32_t>(std::max<std::int64_t>(0, (static_cast<std::int64_t>(primary.m_work_size.m_width) - pixel_size.m_width) / 2)),
         primary.m_work_origin.m_y + static_cast<std::int32_t>(std::max<std::int64_t>(0, (static_cast<std::int64_t>(primary.m_work_size.m_height) - pixel_size.m_height) / 2)),
     });
@@ -923,24 +923,24 @@ std::error_code window_create(
     win->m_host = host;
     win->m_slot_index = slot_index;
     win->m_id = id;
-    win->m_min_size = info.getMinSize().value_or(LogicalSize {});
-    win->m_max_size = info.getMaxSize().value_or(LogicalSize {});
-    win->m_resizable = has_flags(info.getFlags(), WindowFlags::eResizable);
-    win->m_borderless = has_flags(info.getFlags(), WindowFlags::eBorderless);
+    win->m_min_size = options.getMinSize().value_or(LogicalSize {});
+    win->m_max_size = options.getMaxSize().value_or(LogicalSize {});
+    win->m_resizable = has_flags(options.getFlags(), WindowFlags::eResizable);
+    win->m_borderless = has_flags(options.getFlags(), WindowFlags::eBorderless);
 
-    const bool hidden = has_flags(info.getFlags(), WindowFlags::eHidden);
-    const bool fullscreen = has_flags(info.getFlags(), WindowFlags::eFullscreen);
-    const bool maximized = has_flags(info.getFlags(), WindowFlags::eMaximized);
+    const bool hidden = has_flags(options.getFlags(), WindowFlags::eHidden);
+    const bool fullscreen = has_flags(options.getFlags(), WindowFlags::eFullscreen);
+    const bool maximized = has_flags(options.getFlags(), WindowFlags::eMaximized);
     win->m_state = WindowStateSnapshot {
         .m_pixel_size = pixel_size,
         .m_logical_size = logical_size,
         .m_position = pos,
         .m_scale = {d.m_dpi_scale, d.m_dpi_scale},
         .m_resize_epoch = 1u,
-        .m_cursor_mode = info.getCursorMode(),
+        .m_cursor_mode = options.getCursorMode(),
         .m_visible = not hidden,
         .m_focused = false,
-        .m_minimized = has_flags(info.getFlags(), WindowFlags::eMinimized),
+        .m_minimized = has_flags(options.getFlags(), WindowFlags::eMinimized),
         .m_maximized = maximized,
         .m_fullscreen = fullscreen,
         .m_close_requested = false,
@@ -949,9 +949,9 @@ std::error_code window_create(
     if (d.m_atom_wm_protocols != k_xcb_none and d.m_atom_wm_delete_window != k_xcb_none) {
         d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, xwin, d.m_atom_wm_protocols, k_xcb_atom_atom, 32u, 1u, &d.m_atom_wm_delete_window);
     }
-    (void)window_set_title(display, win_storage, info.getTitle());
+    (void)window_set_title(display, win_storage, options.getTitle());
     {
-        const std::string_view app_id = info.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : info.getPlatformOptions().getAppId();
+        const std::string_view app_id = options.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : options.getPlatformOptions().getAppId();
         const std::size_t n = std::min<std::size_t>(app_id.size(), 120u);
         std::array<char, 256> wm_class {};
         std::memcpy(wm_class.data(), app_id.data(), n);
@@ -975,7 +975,7 @@ std::error_code window_create(
     if (not hidden) { d.m_api_p->map_window(d.m_connection, xwin); }
     d.m_api_p->flush(d.m_connection);
 
-    out_handle = xcb::WindowHandle {.m_connection = d.m_connection, .m_window = xwin};
+    out_handle = win::platform::XcbWindowHandle {.m_connection = d.m_connection, .m_window = xwin};
     out_initial_state = win->m_state;
     return {};
 }
@@ -1047,11 +1047,12 @@ std::error_code window_set_title(LinuxDisplayStorage & display, PlatformWindowSt
     auto & d = as_disp(display);
     auto & win = as_win(win_storage);
     if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_created); }
+    const char * data = utf8_title.empty() ? "" : utf8_title.data();
     const auto len = static_cast<std::uint32_t>(utf8_title.size());
     if (d.m_atom_net_wm_name != k_xcb_none and d.m_atom_utf8_string != k_xcb_none) {
-        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, win.m_native_window, d.m_atom_net_wm_name, d.m_atom_utf8_string, 8u, len, utf8_title.data());
+        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, win.m_native_window, d.m_atom_net_wm_name, d.m_atom_utf8_string, 8u, len, data);
     }
-    d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, win.m_native_window, k_xcb_atom_wm_name, k_xcb_atom_string, 8u, len, utf8_title.data());
+    d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, win.m_native_window, k_xcb_atom_wm_name, k_xcb_atom_string, 8u, len, data);
     d.m_api_p->flush(d.m_connection);
     return {};
 }

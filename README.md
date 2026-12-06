@@ -7,7 +7,7 @@ Standalone C++23 dependency-free cross-platform windowing library (namespace `lc
 ## Design Highlights
 
 * **Zero third-party dependencies**: Built directly on OS native APIs under `src/platform/{win32,linux,macos}/` — Win32 (`user32`/`gdi32` + Raw Input), Linux (runtime `dlopen` Wayland + XCB with zero compile-time `-dev` headers), and macOS (Objective-C++ Cocoa + `CAMetalLayer`). No SDL, GLFW, or graphics context coupling.
-* **Graphics-API agnostic native handles**: Exposes a `std::variant` `WindowHandle` (`win32`, `xcb`, `xlib`, `wayland`, `metal`) for Vulkan, Direct3D 12, Metal, and WebGPU without leaking OS headers into `include/window/`.
+* **Graphics-API agnostic native handles**: Exposes compile-time isolated `platform::WindowHandle` (Win32 `HWND`/`HINSTANCE`, macOS `CAMetalLayer`/`NSWindow`/`NSView`, Linux `Xcb`/`Wayland`) for Vulkan, Direct3D 12, Metal, and WebGPU without leaking OS headers into `include/window/`.
 * **Zero internal threads (cooperative external driving)**: `Display` never spawns threads. The owner thread drives `driveOne()` / `pumpEvents()` and sleeps with 0% CPU in `waitUntil(deadline)`. Any thread can call `wake()` (satisfies `wakeable_c` / `lcf::async::wakeable_c`), pop/drain events from the bounded ring buffer, or read torn-free `WindowStateSnapshot`s.
 * **Fixed `std::pmr::memory_resource` (zero steady-state heap allocations)**: `DisplayOptions::getStorageRequirements()` computes the exact byte/alignment budget for `Display`, its fixed window slot pool, and its event ring buffer.
 * **Battle-tested v1 input & window features**:
@@ -39,6 +39,7 @@ cmake --build build/clang --config Debug --target window_sandbox
 #include <array>
 #include <chrono>
 #include <memory_resource>
+#include <variant>
 #include <vector>
 
 int main()
@@ -57,7 +58,7 @@ int main()
     auto display = std::move(*display_exp);
 
     auto window_exp = display.createWindow(
-        lcf::win::WindowCreateInfo {"lcf::win demo"}.setSizeRatio(0.5f, 0.5f));
+        lcf::win::WindowOptions {}.setTitle("lcf::win demo").setSizeRatio(0.5f, 0.5f));
     if (not window_exp) { return 1; }
     auto window = std::move(*window_exp);
 
@@ -69,7 +70,7 @@ int main()
     while (running) {
         (void)display.pumpEvents();
         for (const auto & ev : display.drainEvents(batch)) {
-            if (ev.is<lcf::win::CloseRequestedEvent>()) { running = false; }
+            if (std::holds_alternative<lcf::win::CloseRequestedEvent>(ev.getPayload())) { running = false; }
         }
         if (running and display.canWait()) {
             (void)display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));

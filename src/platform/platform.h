@@ -1,10 +1,10 @@
 #pragma once
 
 #include <window/WindowEvent.h>
-#include <window/WindowHandle.h>
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 #include <window/options.h>
+#include <window/platform/WindowHandle.h>
 
 #include <chrono>
 #include <cstddef>
@@ -62,8 +62,8 @@ bool has_pending_os_events(const PlatformDisplayStorage & storage) noexcept;
 void wake(PlatformDisplayStorage & storage) noexcept;
 std::error_code window_create(
     PlatformDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowCreateInfo & info,
-    WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept;
+    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept;
 void window_destroy(PlatformDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host) noexcept;
 std::error_code window_show(PlatformDisplayStorage & display, PlatformWindowStorage & win) noexcept;
 std::error_code window_hide(PlatformDisplayStorage & display, PlatformWindowStorage & win) noexcept;

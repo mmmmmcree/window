@@ -1,11 +1,11 @@
 #pragma once
 
 #include <window/WindowEvent.h>
-#include <window/WindowHandle.h>
 #include <window/core/error.h>
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
 #include <window/options.h>
+#include <window/platform/WindowHandle.h>
 #include <window/utils/AnyLiveResizeObserverRef.h>
 #include <window/utils/AnyWakeableRef.h>
 
@@ -34,7 +34,7 @@ struct WindowSlot
     WindowSlot & operator=(const WindowSlot &) = delete;
 
     std::atomic<WindowId> m_active_id {WindowId::eInvalid};
-    WindowHandle m_native_handle {};
+    win::platform::WindowHandle m_native_handle {};
     AtomicWindowState m_state {};
     platform::PlatformWindowStorage m_platform_window_storage {};
 };

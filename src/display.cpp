@@ -125,15 +125,15 @@ std::span<DisplayInfo> DisplayCore::queryDisplays(std::span<DisplayInfo> out) co
     return platform::query_displays(m_impl_sp->m_platform_display_storage, out);
 }
 
-std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowCreateInfo & info) noexcept
+std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowOptions & options) noexcept
 {
     if (not m_impl_sp or m_impl_sp->m_is_shutdown.load(std::memory_order_acquire)) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
     if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
-    if (const auto ratio = info.getSizeRatio()) {
+    if (const auto ratio = options.getSizeRatio()) {
         if (not (ratio->first > 0.0f and ratio->first <= 1.0f and ratio->second > 0.0f and ratio->second <= 1.0f)) {
             return std::unexpected(make_error_code(errc::invalid_argument));
         }
-    } else if (info.getLogicalSize().isEmpty()) {
+    } else if (options.getLogicalSize().isEmpty()) {
         return std::unexpected(make_error_code(errc::invalid_argument));
     }
     const auto free_it = stdr::find_if(m_impl_sp->m_slots, [](const auto & slot) noexcept {
@@ -145,11 +145,11 @@ std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowCre
     do { raw_id = m_impl_sp->m_next_window_id.fetch_add(1u, std::memory_order_relaxed); } while (raw_id == 0u);
     const auto id = static_cast<WindowId>(raw_id);
     auto & slot = m_impl_sp->m_slots[slot_index];
-    WindowHandle handle {};
+    win::platform::WindowHandle handle {};
     WindowStateSnapshot initial_state {};
     // Publish id before platform create so synchronous OS messages during CreateWindowExW resolve this slot.
     slot.m_active_id.store(id, std::memory_order_release);
-    if (const auto ec = platform::window_create(m_impl_sp->m_platform_display_storage, slot.m_platform_window_storage, m_impl_sp->host(), slot_index, id, info, handle, initial_state)) {
+    if (const auto ec = platform::window_create(m_impl_sp->m_platform_display_storage, slot.m_platform_window_storage, m_impl_sp->host(), slot_index, id, options, handle, initial_state)) {
         slot.m_active_id.store(WindowId::eInvalid, std::memory_order_release);
         slot.m_state.reset();
         return std::unexpected(ec);
