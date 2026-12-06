@@ -81,10 +81,10 @@ struct PixelSize
 
 struct LogicalSize
 {
+    constexpr bool operator==(const LogicalSize &) const noexcept = default;
     constexpr std::uint32_t getWidth() const noexcept { return m_width; }
     constexpr std::uint32_t getHeight() const noexcept { return m_height; }
     constexpr bool isEmpty() const noexcept { return m_width == 0 or m_height == 0; }
-    constexpr bool operator==(const LogicalSize &) const noexcept = default;
 
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
@@ -92,9 +92,9 @@ struct LogicalSize
 
 struct Position
 {
+    constexpr bool operator==(const Position &) const noexcept = default;
     constexpr std::int32_t getX() const noexcept { return m_x; }
     constexpr std::int32_t getY() const noexcept { return m_y; }
-    constexpr bool operator==(const Position &) const noexcept = default;
 
     std::int32_t m_x = 0;
     std::int32_t m_y = 0;
@@ -102,9 +102,9 @@ struct Position
 
 struct ContentScale
 {
+    constexpr bool operator==(const ContentScale &) const noexcept = default;
     constexpr float getX() const noexcept { return m_x; }
     constexpr float getY() const noexcept { return m_y; }
-    constexpr bool operator==(const ContentScale &) const noexcept = default;
 
     float m_x = 1.0f;
     float m_y = 1.0f;
