@@ -2,28 +2,79 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Independent C++20 library. Target: LCFWindow::window.
+Standalone C++23 dependency-free cross-platform windowing library (namespace `lcf::win`, CMake target `LCFWindow::window`, named module `lcf.window`).
 
-## Build
+## Design Highlights
 
-    cmake --preset clang
-    cmake --build build/clang --config Debug
-    cmake --build build/clang --config Debug --target window_verify_run
-    ctest --test-dir build/clang -C Debug --output-on-failure
+* **Zero third-party dependencies**: Built directly on OS native APIs (Win32 implemented in v1; Linux XCB/Wayland and macOS Cocoa extension points ready under `src/platform/`). No SDL, GLFW, or graphics context coupling.
+* **Graphics-API agnostic native handles**: Exposes a `std::variant` `WindowHandle` (`win32`, `xcb`, `xlib`, `wayland`, `metal`) for Vulkan, Direct3D 12, Metal, and WebGPU without leaking OS headers into `include/window/`.
+* **Zero internal threads (cooperative external driving)**: `Display` never spawns threads. The owner thread drives `driveOne()` / `pumpEvents()` and sleeps with 0% CPU in `waitUntil(deadline)`. Any thread can call `wake()` (satisfies `wakeable_c` / `lcf::async::wakeable_c`), pop/drain events from the bounded ring buffer, or read torn-free `WindowStateSnapshot`s.
+* **Fixed `std::pmr::memory_resource` (zero steady-state heap allocations)**: `DisplayOptions::getStorageRequirements()` computes the exact byte/alignment budget for `Display`, its fixed window slot pool, and its event ring buffer.
+* **Battle-tested v1 input & window features**:
+  * Multi-window lifecycle, UTF-8 titles, borderless fullscreen with placement restoration, Per-Monitor V2 High-DPI awareness, `WM_DPICHANGED` handling, and flicker-free live resize.
+  * Physical scancode keyboard events (left/right modifier separation, AltGr fake-Ctrl filtering), mouse buttons/capture, fractional wheel/horizontal scroll, consecutive mouse-move/resize coalescing, and `CursorMode` (`eNormal`, `eHidden`, `eConfined`, `eLocked` via Win32 Raw Input `WM_INPUT`).
+* **Dual Header + C++23 Module & Static/Shared builds**: Supports `BUILD_SHARED_LIBS=ON/OFF` and `-DLCF_WINDOW_USE_MODULES=ON`.
 
-Presets also provide msvc and gcc. MSVC requires its developer environment.
+## Build & Verify
 
-For compiled libraries, the caller selects -DBUILD_SHARED_LIBS=ON or OFF at configure time. Header-only targets ignore that choice. A prebuilt package retains its producer's type.
+```powershell
+cmake --preset clang
+cmake --build build/clang --config Debug
+cmake --build build/clang --config Debug --target window_verify_run
+ctest --test-dir build/clang -C Debug --output-on-failure
+```
 
-Project configuration lives in cmake/project/config.cmake. Tests are enabled by default for standalone development and disabled for consumers. Test framework acquisition is deferred until test targets run.
+Interactive Win32 sandbox:
 
-Header-only libraries without third-party dependencies can be used by copying include/window; no generated headers or CMake configuration are required. Compiled libraries use a generated export header, installed with their public headers, so static/shared builds work on Windows as well.
+```powershell
+cmake --build build/clang --config Debug --target window_sandbox
+.\build\clang\tests\sandbox\Debug\window_sandbox.exe
+```
 
-## Consume
+## Quick Example
 
-    add_subdirectory(path/to/window)
-    target_link_libraries(app PRIVATE LCFWindow::window)
+```cpp
+#include <window/window.h>
 
-Alternatively install the library and use find_package(LCFWindow CONFIG REQUIRED). Consumers provide third-party packages and runtime DLL deployment.
+#include <array>
+#include <chrono>
+#include <memory_resource>
+#include <vector>
 
-Regular third-party dependency tools were omitted. Development test framework tools are isolated in tests/.
+int main()
+{
+    lcf::win::DisplayOptions options;
+    options.setMaxWindows(4).setEventQueueCapacity(512);
+
+    const auto req = options.getStorageRequirements();
+    std::vector<std::byte> storage(req.m_size_in_bytes + req.m_alignment);
+    std::pmr::monotonic_buffer_resource pool {
+        storage.data(), storage.size(), std::pmr::null_memory_resource()};
+    options.setMemoryResource(pool);
+
+    auto display_exp = lcf::win::Display::create(std::move(options));
+    if (not display_exp) { return 1; }
+    auto display = std::move(*display_exp);
+
+    auto window_exp = display.createWindow(
+        lcf::win::WindowCreateInfo {"lcf::win demo"}.setSizeRatio(0.5f, 0.5f));
+    if (not window_exp) { return 1; }
+    auto window = std::move(*window_exp);
+
+    // Export native handle for Vulkan / D3D12 / Metal / WebGPU
+    auto native_handle = window.getNativeHandle();
+
+    bool running = true;
+    std::array<lcf::win::Event, 64> batch {};
+    while (running) {
+        (void)display.pumpEvents();
+        const std::size_t count = display.drainEvents(batch);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (batch[i].is<lcf::win::CloseRequestedEvent>()) { running = false; }
+        }
+        if (running and display.canWait()) {
+            (void)display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));
+        }
+    }
+}
+```

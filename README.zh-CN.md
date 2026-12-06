@@ -2,32 +2,79 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-独立的 C++20 库。目标：LCFWindow::window。
+独立的 C++23 无第三方依赖跨平台窗口库（命名空间 `lcf::win`，CMake 目标 `LCFWindow::window`，模块 `lcf.window`）。
 
-## 构建
+## 核心特性
 
-    cmake --preset clang
-    cmake --build build/clang --config Debug
-    cmake --build build/clang --config Debug --target window_verify_run
-    ctest --test-dir build/clang -C Debug --output-on-failure
+* **无第三方依赖**：直接调用操作系统原生接口（v1 已完整实现 Win32，在 `src/platform/` 预留 Linux XCB/Wayland 与 macOS Cocoa 后端扩展点），不耦合 SDL、GLFW 或任何图形上下文。
+* **图形 API 无关的原生句柄**：通过 `std::variant` 导出 `WindowHandle`（`win32` / `xcb` / `xlib` / `wayland` / `metal`），可直接用于 Vulkan、Direct3D 12、Metal、WebGPU，`include/window/` 绝不泄漏任何 OS 头文件。
+* **零内置线程（外部协同驱动）**：库内不创建任何 `std::thread`。Owner 线程驱动 `driveOne()` / `pumpEvents()`，空闲时在 `waitUntil(deadline)` 中以 OS 原生原语 0% CPU 休眠；任意线程均可调用 `wake()`（满足 `wakeable_c` / `lcf::async::wakeable_c`）、从有界环形缓冲区消费事件或无锁读取完整一致的 `WindowStateSnapshot`。
+* **固定 `std::pmr::memory_resource`（稳态零堆分配）**：`DisplayOptions::getStorageRequirements()` 精确计算 `Display`、窗口槽位池与事件环形队列所需的字节数与对齐。
+* **v1 窗口与输入能力**：
+  * 多窗口管理、全链路 UTF-8 标题、可恢复位置的无边框全屏、Per-Monitor V2 High-DPI、`WM_DPICHANGED` 正确处理、无闪烁缩放与模态 Live-Resize 观察者。
+  * 物理扫描码键盘事件（严格区分左右修饰键、过滤 AltGr 伪 Ctrl）、鼠标按键与捕获、高精度纵横滚轮、高频鼠标移动与缩放事件自动合并，以及 `CursorMode`（`eNormal` / `eHidden` / `eConfined` / 基于 Win32 Raw Input `WM_INPUT` 的 `eLocked` 相对锁定模式）。
+* **双模式与动静构建**：同时支持传统头文件与 C++23 Named Module（`-DLCF_WINDOW_USE_MODULES=ON`），支持 `BUILD_SHARED_LIBS=ON/OFF`。
 
-预设还提供 msvc 和 gcc。MSVC 需要开发者环境。
+## 构建与验证
 
-编译型库由调用者在配置时通过 -DBUILD_SHARED_LIBS=ON 或 OFF 选择类型。纯头文件目标忽略此选项。预编译包保留构建该包时选定的类型。
+```powershell
+cmake --preset clang
+cmake --build build/clang --config Debug
+cmake --build build/clang --config Debug --target window_verify_run
+ctest --test-dir build/clang -C Debug --output-on-failure
+```
 
-项目配置位于 cmake/project/config.cmake。测试仅在独立开发时默认开启，作为消费者使用时默认关闭。测试框架会延迟到测试目标执行时获取。
+交互式 Win32 沙盒示例：
 
-没有第三方依赖的纯头文件库可直接复制 include/window 使用，不需要生成头文件或运行 CMake 配置。编译型库使用生成的导出头文件，并将其与公共头文件一同安装，因此 Windows 上也支持静态和动态库构建。
+```powershell
+cmake --build build/clang --config Debug --target window_sandbox
+.\build\clang\tests\sandbox\Debug\window_sandbox.exe
+```
 
-## 使用
+## 快速示例
 
-    add_subdirectory(path/to/window)
-    target_link_libraries(app PRIVATE LCFWindow::window)
+```cpp
+#include <window/window.h>
 
-也可以先安装本库，再使用 find_package(LCFWindow CONFIG REQUIRED)。第三方依赖包和运行时 DLL 部署由消费者提供和负责。
+#include <array>
+#include <chrono>
+#include <memory_resource>
+#include <vector>
 
-## 常规依赖
+int main()
+{
+    lcf::win::DisplayOptions options;
+    options.setMaxWindows(4).setEventQueueCapacity(512);
 
-本项目生成时的依赖选项为 WITH_DEPS=OFF。
+    const auto req = options.getStorageRequirements();
+    std::vector<std::byte> storage(req.m_size_in_bytes + req.m_alignment);
+    std::pmr::monotonic_buffer_resource pool {
+        storage.data(), storage.size(), std::pmr::null_memory_resource()};
+    options.setMemoryResource(pool);
 
-未包含常规第三方依赖工具；开发测试框架工具独立放在 tests/ 中。
+    auto display_exp = lcf::win::Display::create(std::move(options));
+    if (not display_exp) { return 1; }
+    auto display = std::move(*display_exp);
+
+    auto window_exp = display.createWindow(
+        lcf::win::WindowCreateInfo {"lcf::win 示例"}.setSizeRatio(0.5f, 0.5f));
+    if (not window_exp) { return 1; }
+    auto window = std::move(*window_exp);
+
+    // 导出原生 WSI 句柄给 Vulkan / D3D12 / Metal / WebGPU
+    auto native_handle = window.getNativeHandle();
+
+    bool running = true;
+    std::array<lcf::win::Event, 64> batch {};
+    while (running) {
+        (void)display.pumpEvents();
+        const std::size_t count = display.drainEvents(batch);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (batch[i].is<lcf::win::CloseRequestedEvent>()) { running = false; }
+        }
+        if (running and display.canWait()) {
+            (void)display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));
+        }
+    }
+}
+```
