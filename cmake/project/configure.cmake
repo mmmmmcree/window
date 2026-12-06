@@ -12,7 +12,20 @@ if(WIN32)
     )
 elseif(APPLE)
     find_package(Threads REQUIRED)
-    target_link_libraries(${lib_target} PRIVATE Threads::Threads)
+    target_link_libraries(${lib_target} PRIVATE
+        Threads::Threads
+        "-framework Cocoa"
+        "-framework QuartzCore"
+        "-framework CoreGraphics"
+    )
+    target_compile_options(${lib_target} PRIVATE
+        "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc;-Wall;-Wextra>"
+    )
+    set_target_properties(${lib_target} PROPERTIES
+        OBJCXX_STANDARD ${lib_cxx_standard}
+        OBJCXX_STANDARD_REQUIRED ON
+        OBJCXX_EXTENSIONS OFF
+    )
 elseif(UNIX)
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

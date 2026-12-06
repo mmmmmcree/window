@@ -18,11 +18,20 @@ set(lib_sources
 )
 
 if(WIN32)
-    list(APPEND lib_sources src/platform/platform_win32.cpp)
+    list(APPEND lib_sources
+        src/platform/win32/win32_display.cpp
+        src/platform/win32/win32_window.cpp
+    )
 elseif(APPLE)
-    list(APPEND lib_sources src/platform/platform_macos.cpp)
+    list(APPEND lib_sources src/platform/macos/platform_macos.mm)
 elseif(UNIX)
-    list(APPEND lib_sources src/platform/platform_linux.cpp)
+    list(APPEND lib_sources
+        src/platform/linux/linux_dispatch.cpp
+        src/platform/linux/wayland_loader.cpp
+        src/platform/linux/wayland_backend.cpp
+        src/platform/linux/xcb_loader.cpp
+        src/platform/linux/xcb_backend.cpp
+    )
 else()
     message(FATAL_ERROR "Unsupported platform for lcf::win.")
 endif()

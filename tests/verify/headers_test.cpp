@@ -550,4 +550,197 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
     EXPECT_TRUE(stdr::empty(disp.drainEvents()));
 }
 
-#endif // defined(_WIN32)
+#elif defined(__linux__)
+
+TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
+{
+    {
+        std::array<std::byte, 64> tiny {};
+        std::pmr::monotonic_buffer_resource tiny_pool {tiny.data(), tiny.size(), std::pmr::null_memory_resource()};
+        lwin::DisplayOptions tiny_opts;
+        tiny_opts.setMaxWindows(4).setEventQueueCapacity(32).setMemoryResource(tiny_pool);
+        auto res = lwin::Display::create(std::move(tiny_opts));
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error(), lwin::errc::out_of_memory);
+    }
+
+    lwin::DisplayOptions options;
+    options.setMaxWindows(4).setEventQueueCapacity(64);
+    const auto req = options.getStorageRequirements();
+    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
+    CountingMemoryResource counting {pool};
+    options.setMemoryResource(counting);
+
+    auto disp_exp = lwin::Display::create(std::move(options));
+    if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
+    auto disp = std::move(*disp_exp);
+    EXPECT_GT(counting.getAllocCount(), 0u);
+    counting.resetCounters();
+
+    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"PMR 固定内存 Linux 测试"}.setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(win_exp.has_value()) << win_exp.error().message();
+    auto win = std::move(*win_exp);
+
+    EXPECT_FALSE(static_cast<bool>(win.setTitle("更新后的 UTF-8 标题")));
+    EXPECT_FALSE(static_cast<bool>(win.setLogicalSize({400u, 300u})));
+    EXPECT_FALSE(static_cast<bool>(win.setPosition({50, 60})));
+    EXPECT_FALSE(static_cast<bool>(win.setResizable(false)));
+    EXPECT_FALSE(static_cast<bool>(win.setBorderless(true)));
+    EXPECT_FALSE(static_cast<bool>(win.setCursorMode(lwin::CursorMode::eHidden)));
+    EXPECT_FALSE(static_cast<bool>(win.setCursorMode(lwin::CursorMode::eNormal)));
+
+    (void)disp.pumpEvents();
+    std::array<lwin::Event, 16> batch {};
+    (void)disp.drainEvents(batch);
+    EXPECT_FALSE(static_cast<bool>(win.destroy()));
+    EXPECT_EQ(counting.getAllocCount(), 0u);
+    EXPECT_EQ(counting.getAllocBytes(), 0u);
+}
+
+TEST(Linux, DisplayQueriesMultiWindowRecyclingAndNativeHandle)
+{
+    auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
+    if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
+    auto disp = std::move(*disp_exp);
+
+    const auto kind = disp.getBackendKind();
+    EXPECT_TRUE(kind == lwin::BackendKind::eWayland or kind == lwin::BackendKind::eXcb);
+    EXPECT_TRUE(disp.isOwnerThread());
+    EXPECT_EQ(disp.getMaxWindowCount(), 2u);
+    EXPECT_GE(disp.getDisplayCount(), 1u);
+
+    auto primary_exp = disp.getPrimaryDisplay();
+    ASSERT_TRUE(primary_exp.has_value());
+    EXPECT_FALSE(primary_exp->getPixelSize().isEmpty());
+
+    std::array<lwin::DisplayInfo, 8> monitors {};
+    const auto queried = disp.queryDisplays(monitors);
+    EXPECT_GE(queried.size(), 1u);
+
+    auto w1_exp = disp.createWindow(lwin::WindowCreateInfo {"w1"}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden));
+    auto w2_exp = disp.createWindow(lwin::WindowCreateInfo {"w2"}.setSizeRatio(0.25f, 0.25f).addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(w1_exp.has_value());
+    ASSERT_TRUE(w2_exp.has_value());
+    EXPECT_EQ(disp.getActiveWindowCount(), 2u);
+
+    auto w3_exp = disp.createWindow(lwin::WindowCreateInfo {"w3"}.addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_FALSE(w3_exp.has_value());
+    EXPECT_EQ(w3_exp.error(), lwin::errc::window_limit_reached);
+
+    const auto handle_exp = w1_exp->getNativeHandle();
+    ASSERT_TRUE(handle_exp.has_value());
+    if (kind == lwin::BackendKind::eWayland) {
+        ASSERT_TRUE(std::holds_alternative<lwin::wayland::WindowHandle>(*handle_exp));
+        const auto & h = std::get<lwin::wayland::WindowHandle>(*handle_exp);
+        EXPECT_NE(h.getDisplay(), nullptr);
+        EXPECT_NE(h.getSurface(), nullptr);
+    } else {
+        ASSERT_TRUE(std::holds_alternative<lwin::xcb::WindowHandle>(*handle_exp));
+        const auto & h = std::get<lwin::xcb::WindowHandle>(*handle_exp);
+        EXPECT_NE(h.getConnection(), nullptr);
+        EXPECT_NE(h.getWindow(), 0u);
+    }
+
+    EXPECT_FALSE(static_cast<bool>(w1_exp->destroy()));
+    EXPECT_EQ(disp.getActiveWindowCount(), 1u);
+    auto w4_exp = disp.createWindow(lwin::WindowCreateInfo {"w4"}.addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(w4_exp.has_value());
+    EXPECT_EQ(disp.getActiveWindowCount(), 2u);
+}
+
+TEST(Linux, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
+{
+    std::atomic<bool> ready {false};
+    std::atomic<bool> woke_up {false};
+    std::atomic<bool> skipped {false};
+    std::atomic<lwin::Display *> disp_ptr {nullptr};
+
+    std::thread ui_thread([&] {
+        auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
+        if (not disp_exp) {
+            skipped.store(true, std::memory_order_release);
+            ready.store(true, std::memory_order_release);
+            return;
+        }
+        auto disp = std::move(*disp_exp);
+        disp_ptr.store(&disp, std::memory_order_release);
+        ready.store(true, std::memory_order_release);
+        (void)disp.pumpEvents();
+        const auto start = lwin::Display::clock_t::now();
+        const auto ec = disp.waitUntil(start + std::chrono::seconds(2));
+        EXPECT_FALSE(static_cast<bool>(ec));
+        woke_up.store(lwin::Display::clock_t::now() - start < std::chrono::milliseconds(1500), std::memory_order_release);
+        disp_ptr.store(nullptr, std::memory_order_release);
+    });
+
+    while (not ready.load(std::memory_order_acquire)) { std::this_thread::yield(); }
+    if (skipped.load(std::memory_order_acquire)) {
+        ui_thread.join();
+        GTEST_SKIP() << "No active Wayland/X11 display server.";
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    if (auto * d = disp_ptr.load(std::memory_order_acquire)) {
+        EXPECT_FALSE(d->isOwnerThread());
+        EXPECT_EQ(d->pumpEvents().getErrorCode(), lwin::errc::wrong_thread);
+        d->wake();
+    }
+    ui_thread.join();
+    EXPECT_TRUE(woke_up.load(std::memory_order_acquire));
+}
+
+TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
+{
+    CountingWakeable wakeable {};
+    CountingLiveResizeObserver live_resize {};
+    lwin::DisplayOptions options;
+    options.setMaxWindows(2).setEventQueueCapacity(64).setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
+    const auto req = options.getStorageRequirements<lwin::TimedEvent>();
+    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
+    options.setMemoryResource(pool);
+
+    auto disp_exp = lwin::TimedDisplay::create(std::move(options));
+    if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
+    auto disp = std::move(*disp_exp);
+
+    auto win_exp = disp.createWindow(lwin::WindowCreateInfo {"linux-timed"}.setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(win_exp.has_value());
+    auto win = std::move(*win_exp);
+
+    const std::uint64_t epoch_before = win.getResizeEpoch();
+    EXPECT_FALSE(static_cast<bool>(win.setLogicalSize({480u, 320u})));
+    EXPECT_GT(win.getResizeEpoch(), epoch_before);
+    EXPECT_GE(live_resize.m_count.load(), 1);
+    EXPECT_GT(wakeable.m_wakes.load(), 0);
+
+    for (const auto mode : std::array {lwin::CursorMode::eHidden, lwin::CursorMode::eConfined, lwin::CursorMode::eLocked, lwin::CursorMode::eNormal}) {
+        EXPECT_FALSE(static_cast<bool>(win.setCursorMode(mode)));
+        EXPECT_EQ(win.getCursorMode(), mode);
+    }
+
+    EXPECT_FALSE(win.isFullscreen());
+    EXPECT_FALSE(static_cast<bool>(win.setWindowMode(lwin::WindowMode::eBorderlessFullscreen)));
+    EXPECT_TRUE(win.isFullscreen());
+    EXPECT_FALSE(static_cast<bool>(win.setWindowMode(lwin::WindowMode::eWindowed)));
+    EXPECT_FALSE(win.isFullscreen());
+
+    (void)disp.pumpEvents();
+    bool saw_resize = false;
+    bool saw_cursor_mode = false;
+    for (const auto & ev : disp.drainEvents()) {
+        const auto & [base_ev, ts] = ev;
+        EXPECT_EQ(base_ev.getWindowId(), win.getId());
+        EXPECT_NE(ts, lwin::TimedEvent::clock_t::time_point {});
+        if (ev.is<lwin::ResizeEvent>()) { saw_resize = true; }
+        if (ev.is<lwin::CursorModeChangedEvent>()) { saw_cursor_mode = true; }
+    }
+    EXPECT_TRUE(saw_resize);
+    EXPECT_TRUE(saw_cursor_mode);
+
+    const auto t0 = lwin::TimedDisplay::clock_t::now();
+    EXPECT_FALSE(static_cast<bool>(disp.waitUntil(t0 + std::chrono::milliseconds(25))));
+    EXPECT_LT(lwin::TimedDisplay::clock_t::now() - t0, std::chrono::milliseconds(500));
+}
+
+#endif // defined(_WIN32) / defined(__linux__)

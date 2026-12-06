@@ -6,7 +6,7 @@ Standalone C++23 dependency-free cross-platform windowing library (namespace `lc
 
 ## Design Highlights
 
-* **Zero third-party dependencies**: Built directly on OS native APIs (Win32 implemented in v1; Linux XCB/Wayland and macOS Cocoa extension points ready under `src/platform/`). No SDL, GLFW, or graphics context coupling.
+* **Zero third-party dependencies**: Built directly on OS native APIs under `src/platform/{win32,linux,macos}/` — Win32 (`user32`/`gdi32` + Raw Input), Linux (runtime `dlopen` Wayland + XCB with zero compile-time `-dev` headers), and macOS (Objective-C++ Cocoa + `CAMetalLayer`). No SDL, GLFW, or graphics context coupling.
 * **Graphics-API agnostic native handles**: Exposes a `std::variant` `WindowHandle` (`win32`, `xcb`, `xlib`, `wayland`, `metal`) for Vulkan, Direct3D 12, Metal, and WebGPU without leaking OS headers into `include/window/`.
 * **Zero internal threads (cooperative external driving)**: `Display` never spawns threads. The owner thread drives `driveOne()` / `pumpEvents()` and sleeps with 0% CPU in `waitUntil(deadline)`. Any thread can call `wake()` (satisfies `wakeable_c` / `lcf::async::wakeable_c`), pop/drain events from the bounded ring buffer, or read torn-free `WindowStateSnapshot`s.
 * **Fixed `std::pmr::memory_resource` (zero steady-state heap allocations)**: `DisplayOptions::getStorageRequirements()` computes the exact byte/alignment budget for `Display`, its fixed window slot pool, and its event ring buffer.

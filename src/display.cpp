@@ -95,7 +95,7 @@ DisplayCore & DisplayCore::operator=(DisplayCore && other) noexcept
     return *this;
 }
 
-BackendKind DisplayCore::getBackendKind() const noexcept { return platform::backend_kind(); }
+BackendKind DisplayCore::getBackendKind() const noexcept { return m_impl_sp ? platform::backend_kind(m_impl_sp->m_platform) : BackendKind::eUnknown; }
 bool DisplayCore::isOwnerThread() const noexcept { return m_impl_sp and m_impl_sp->isOwnerThread(); }
 std::size_t DisplayCore::getActiveWindowCount() const noexcept { return m_impl_sp ? m_impl_sp->m_active_window_count.load(std::memory_order_relaxed) : 0u; }
 std::size_t DisplayCore::getMaxWindowCount() const noexcept { return m_impl_sp ? m_impl_sp->m_slots.size() : 0u; }

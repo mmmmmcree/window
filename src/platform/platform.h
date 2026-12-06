@@ -21,8 +21,8 @@ struct DisplayImpl;
 namespace lcf::win::platform {
 
 // Inline PMR storage keeps OS headers strictly in src/platform/*.cpp with zero heap allocations.
-inline constexpr std::size_t k_platform_display_storage_bytes = 512;
-inline constexpr std::size_t k_platform_window_storage_bytes = 512;
+inline constexpr std::size_t k_platform_display_storage_bytes = 2048;
+inline constexpr std::size_t k_platform_window_storage_bytes = 1024;
 
 struct alignas(16) PlatformDisplayStorage { std::byte m_bytes[k_platform_display_storage_bytes] {}; };
 struct alignas(16) PlatformWindowStorage { std::byte m_bytes[k_platform_window_storage_bytes] {}; };
@@ -48,7 +48,7 @@ private:
     details::DisplayImpl * m_impl_p = nullptr;
 };
 
-BackendKind backend_kind() noexcept;
+BackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept;
 std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host) noexcept;
 void display_shutdown(PlatformDisplayStorage & storage, DisplayHost host) noexcept;
 std::expected<DisplayInfo, std::error_code> get_primary_display(const PlatformDisplayStorage & storage) noexcept;

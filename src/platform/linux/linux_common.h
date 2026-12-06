@@ -1,0 +1,126 @@
+#pragma once
+
+#include "platform/platform.h"
+
+#include <window/config/defaults.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <new>
+
+#include <cerrno>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+namespace lcf::win::platform::linux_detail {
+
+using clock_t = std::chrono::steady_clock;
+
+inline constexpr std::size_t k_linux_backend_storage_bytes = k_platform_display_storage_bytes - 16u;
+
+struct alignas(16) LinuxDisplayStorage
+{
+    BackendKind m_kind = BackendKind::eUnknown;
+    alignas(16) std::byte m_backend[k_linux_backend_storage_bytes] {};
+};
+
+static_assert(sizeof(LinuxDisplayStorage) <= sizeof(PlatformDisplayStorage));
+static_assert(alignof(LinuxDisplayStorage) <= alignof(PlatformDisplayStorage));
+
+inline LinuxDisplayStorage & as_linux_display(PlatformDisplayStorage & s) noexcept
+{ return *std::launder(reinterpret_cast<LinuxDisplayStorage *>(s.m_bytes)); }
+
+inline const LinuxDisplayStorage & as_linux_display(const PlatformDisplayStorage & s) noexcept
+{ return *std::launder(reinterpret_cast<const LinuxDisplayStorage *>(s.m_bytes)); }
+
+class WakeEventFd
+{
+public:
+    bool open() noexcept
+    {
+        m_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        return m_fd >= 0;
+    }
+
+    void close() noexcept
+    {
+        if (m_fd >= 0) {
+            ::close(m_fd);
+            m_fd = -1;
+        }
+    }
+
+    void signal() noexcept
+    {
+        if (m_fd < 0) { return; }
+        const std::uint64_t one = 1u;
+        while (::write(m_fd, &one, sizeof(one)) < 0 and errno == EINTR) {}
+    }
+
+    void drain() noexcept
+    {
+        if (m_fd < 0) { return; }
+        std::uint64_t val = 0;
+        while (::read(m_fd, &val, sizeof(val)) > 0 or errno == EINTR) {
+            if (errno == EINTR) { errno = 0; continue; }
+        }
+    }
+
+    int getFd() const noexcept { return m_fd; }
+private:
+    int m_fd = -1;
+};
+
+inline int compute_poll_timeout_ms(clock_t::time_point deadline) noexcept
+{
+    if (deadline == clock_t::time_point::max()) { return -1; }
+    const auto now = clock_t::now();
+    if (deadline <= now) { return 0; }
+    const auto remaining_us = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now).count();
+    const auto ms = (remaining_us + 999) / 1000;
+    return static_cast<int>(std::min<std::int64_t>(ms, std::numeric_limits<int>::max()));
+}
+
+inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) noexcept
+{
+    return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(logical) * static_cast<double>(scale))));
+}
+
+inline std::uint32_t scale_pixel_to_logical(std::uint32_t pixel, float scale) noexcept
+{
+    const double s = scale > 0.0f ? static_cast<double>(scale) : 1.0;
+    return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(pixel) / s)));
+}
+
+inline DisplayInfo make_fallback_display_info() noexcept
+{
+    return DisplayInfo {
+        .m_id = 0u,
+        .m_origin = {0, 0},
+        .m_pixel_size = config::k_fallback_display_pixel_size,
+        .m_work_origin = {0, 0},
+        .m_work_size = config::k_fallback_display_pixel_size,
+        .m_scale = {1.0f, 1.0f},
+        .m_refresh_rate_hz = 60.0f,
+        .m_is_primary = true,
+    };
+}
+
+inline LogicalSize resolve_initial_logical_size(const WindowCreateInfo & info, const DisplayInfo & primary) noexcept
+{
+    if (const auto ratio = info.getSizeRatio()) {
+        const float scale = primary.m_scale.m_x > 0.0f ? primary.m_scale.m_x : 1.0f;
+        const std::uint32_t work_w = primary.m_work_size.m_width > 0u ? primary.m_work_size.m_width : primary.m_pixel_size.m_width;
+        const std::uint32_t work_h = primary.m_work_size.m_height > 0u ? primary.m_work_size.m_height : primary.m_pixel_size.m_height;
+        const auto pw = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_w) * ratio->first)));
+        const auto ph = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_h) * ratio->second)));
+        return {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
+    }
+    return info.getLogicalSize();
+}
+
+} // namespace lcf::win::platform::linux_detail
