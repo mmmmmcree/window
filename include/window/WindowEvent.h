@@ -25,10 +25,7 @@ struct ResizeEvent
     std::uint64_t m_epoch = 0;
 };
 
-struct MoveEvent
-{
-    Position m_position {};
-};
+struct MoveEvent { Position m_position {}; };
 
 struct DpiChangedEvent
 {
@@ -37,20 +34,9 @@ struct DpiChangedEvent
     LogicalSize m_logical_size {};
 };
 
-struct FocusEvent
-{
-    bool m_focused = false;
-};
-
-struct MinimizeEvent
-{
-    bool m_minimized = false;
-};
-
-struct MaximizeEvent
-{
-    bool m_maximized = false;
-};
+struct FocusEvent { bool m_focused = false; };
+struct MinimizeEvent { bool m_minimized = false; };
+struct MaximizeEvent { bool m_maximized = false; };
 
 struct KeyEvent
 {
@@ -63,10 +49,10 @@ struct KeyEvent
 
 struct MouseMoveEvent
 {
-    float m_x = 0.0f;           // Client-area pixel X (last known when m_is_relative is true).
-    float m_y = 0.0f;           // Client-area pixel Y (last known when m_is_relative is true).
-    float m_delta_x = 0.0f;     // Motion delta X (raw unaccelerated counts when m_is_relative is true).
-    float m_delta_y = 0.0f;     // Motion delta Y (raw unaccelerated counts when m_is_relative is true).
+    float m_x = 0.0f;
+    float m_y = 0.0f;
+    float m_delta_x = 0.0f; // Raw unaccelerated counts when m_is_relative is true.
+    float m_delta_y = 0.0f;
     MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
     bool m_is_relative = false;
 };
@@ -83,21 +69,14 @@ struct MouseButtonEvent
 
 struct MouseScrollEvent
 {
-    float m_delta_x = 0.0f;     // Positive = scroll right.
-    float m_delta_y = 0.0f;     // Positive = scroll up / forward.
+    float m_delta_x = 0.0f; // +X = right, +Y = up/forward.
+    float m_delta_y = 0.0f;
     ScrollMode m_mode = ScrollMode::eLines;
     KeyModFlags m_mods = KeyModFlags::eNone;
 };
 
-struct MouseEnterLeaveEvent
-{
-    bool m_entered = false;
-};
-
-struct CursorModeChangedEvent
-{
-    CursorMode m_mode = CursorMode::eNormal;
-};
+struct MouseEnterLeaveEvent { bool m_entered = false; };
+struct CursorModeChangedEvent { CursorMode m_mode = CursorMode::eNormal; };
 
 using EventPayload = std::variant<
     CloseRequestedEvent,
@@ -123,27 +102,15 @@ struct Event
     EventPayload m_payload {};
 
     template <typename Payload>
-    constexpr bool is() const noexcept
-    {
-        return std::holds_alternative<Payload>(m_payload);
-    }
-
+    constexpr bool is() const noexcept { return std::holds_alternative<Payload>(m_payload); }
     template <typename Payload>
-    constexpr const Payload * getIf() const noexcept
-    {
-        return std::get_if<Payload>(&m_payload);
-    }
-
+    constexpr const Payload * getIf() const noexcept { return std::get_if<Payload>(&m_payload); }
     template <typename Visitor>
-    constexpr decltype(auto) visit(Visitor && visitor) const
-    {
-        return std::visit(std::forward<Visitor>(visitor), m_payload);
-    }
+    constexpr decltype(auto) visit(Visitor && visitor) const { return std::visit(std::forward<Visitor>(visitor), m_payload); }
 };
 
-// Non-owning zero-allocation observer invoked synchronously during OS modal live-resize.
-// Keep callbacks lock-free and fast (e.g. wake render thread / publish epoch) to avoid
-// Win32 WndProc <-> GPU driver SendMessage deadlocks.
+// Invoked synchronously inside OS modal live-resize (e.g. Win32 WndProc).
+// Keep callbacks lock-free to avoid WndProc <-> GPU driver SendMessage deadlocks.
 class AnyLiveResizeObserverRef
 {
 public:
@@ -154,8 +121,7 @@ public:
     AnyLiveResizeObserverRef(void * context_p, callback_t callback_f) noexcept :
         m_context_p(context_p), m_callback_f(callback_f) {}
     template <live_resize_observer_c Observer>
-    requires (not std::same_as<std::remove_cv_t<Observer>, AnyLiveResizeObserverRef>)
-         and (not std::is_const_v<Observer>)
+    requires (not std::same_as<std::remove_cv_t<Observer>, AnyLiveResizeObserverRef>) and (not std::is_const_v<Observer>)
     explicit AnyLiveResizeObserverRef(Observer & observer) noexcept :
         m_context_p(std::addressof(observer)),
         m_callback_f([](void * context_p, WindowId window_id, const ResizeEvent & event) noexcept {
@@ -165,12 +131,9 @@ public:
     AnyLiveResizeObserverRef(AnyLiveResizeObserverRef &&) noexcept = default;
     AnyLiveResizeObserverRef & operator=(const AnyLiveResizeObserverRef &) noexcept = default;
     AnyLiveResizeObserverRef & operator=(AnyLiveResizeObserverRef &&) noexcept = default;
-public:
     explicit operator bool() const noexcept { return m_callback_f != nullptr; }
-    void notify(WindowId window_id, const ResizeEvent & event) const noexcept
-    {
-        if (m_callback_f) { m_callback_f(m_context_p, window_id, event); }
-    }
+public:
+    void notify(WindowId window_id, const ResizeEvent & event) const noexcept { if (m_callback_f) { m_callback_f(m_context_p, window_id, event); } }
 private:
     void * m_context_p = nullptr;
     callback_t m_callback_f = nullptr;

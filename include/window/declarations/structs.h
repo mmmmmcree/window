@@ -11,14 +11,11 @@
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-// Backing buffer size and alignment requirements for fixed PMR allocation.
 struct StorageRequirements
 {
     template <typename Value>
     static constexpr StorageRequirements for_type(std::size_t count = 1) noexcept
-    {
-        return count ? StorageRequirements {sizeof(Value) * count, alignof(Value)} : StorageRequirements {};
-    }
+    { return count ? StorageRequirements {sizeof(Value) * count, alignof(Value)} : StorageRequirements {}; }
 
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
     {
@@ -34,12 +31,8 @@ struct StorageRequirements
     std::size_t m_alignment = 1;
 };
 
-constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
-{
-    return left += right;
-}
+constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
 
-// Result of a single cooperative event pump step (matches lcf::log / lcf::async convention).
 class StepReport
 {
 public:
@@ -51,18 +44,10 @@ public:
     StepReport & operator=(StepReport &&) noexcept = default;
 public:
     static constexpr StepReport make_from_idle() noexcept { return {}; }
-    static constexpr StepReport make_from_succeeded(std::uint64_t count = 1) noexcept
-    {
-        return {StepStatus::eSucceeded, count, {}};
-    }
-    static constexpr StepReport make_from_stopped(std::uint64_t count = 0) noexcept
-    {
-        return {StepStatus::eStopped, count, {}};
-    }
+    static constexpr StepReport make_from_succeeded(std::uint64_t count = 1) noexcept { return {StepStatus::eSucceeded, count, {}}; }
+    static constexpr StepReport make_from_stopped(std::uint64_t count = 0) noexcept { return {StepStatus::eStopped, count, {}}; }
     static StepReport make_from_error_code(std::error_code ec, std::uint64_t count = 0) noexcept
-    {
-        return {ec ? StepStatus::eFailed : (count ? StepStatus::eSucceeded : StepStatus::eIdle), count, ec};
-    }
+    { return {ec ? StepStatus::eFailed : (count ? StepStatus::eSucceeded : StepStatus::eIdle), count, ec}; }
 public:
     constexpr StepStatus getStatus() const noexcept { return m_status; }
     constexpr bool isIdle() const noexcept { return m_status == StepStatus::eIdle; }
@@ -80,22 +65,18 @@ private:
     std::error_code m_error_code {};
 };
 
-// Physical framebuffer size in device pixels (use for swapchain / render targets).
 struct PixelSize
 {
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
-
     constexpr bool isEmpty() const noexcept { return m_width == 0 or m_height == 0; }
     constexpr bool operator==(const PixelSize &) const noexcept = default;
 };
 
-// Logical window size in DPI-independent points / DIPs.
 struct LogicalSize
 {
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
-
     constexpr bool isEmpty() const noexcept { return m_width == 0 or m_height == 0; }
     constexpr bool operator==(const LogicalSize &) const noexcept = default;
 };
@@ -104,7 +85,6 @@ struct Position
 {
     std::int32_t m_x = 0;
     std::int32_t m_y = 0;
-
     constexpr bool operator==(const Position &) const noexcept = default;
 };
 
@@ -112,15 +92,12 @@ struct ContentScale
 {
     float m_x = 1.0f;
     float m_y = 1.0f;
-
     constexpr bool operator==(const ContentScale &) const noexcept = default;
 };
 
-// Strong non-zero identifier for windows belonging to a Display.
 struct WindowId
 {
     std::uint32_t m_value = 0;
-
     constexpr explicit operator bool() const noexcept { return m_value != 0; }
     constexpr bool operator==(const WindowId &) const noexcept = default;
     constexpr auto operator<=>(const WindowId &) const noexcept = default;
@@ -138,7 +115,6 @@ struct DisplayInfo
     bool m_is_primary = false;
 };
 
-// Torn-free, thread-safe snapshot readable from any thread (e.g. a dedicated render thread).
 struct WindowStateSnapshot
 {
     PixelSize m_pixel_size {};

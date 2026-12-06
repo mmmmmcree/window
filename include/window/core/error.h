@@ -28,10 +28,7 @@ enum class errc
 
 LCF_WINDOW_API const std::error_category & error_category() noexcept;
 
-inline std::error_code make_error_code(errc value) noexcept
-{
-    return {static_cast<int>(value), error_category()};
-}
+inline std::error_code make_error_code(errc value) noexcept { return {static_cast<int>(value), error_category()}; }
 
 } // namespace lcf::win
 

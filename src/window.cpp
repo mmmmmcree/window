@@ -6,15 +6,24 @@
 
 namespace lcf::win {
 
-int version() noexcept
+namespace {
+
+template <typename Fn>
+std::error_code mutate_window(const std::weak_ptr<details::DisplayImpl> & display_wp, std::uint32_t slot_index, WindowId id, Fn && fn) noexcept
 {
-    return 1;
+    const auto display_sp = display_wp.lock();
+    if (not display_sp) { return make_error_code(errc::window_not_created); }
+    if (not display_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
+    auto * slot_p = display_sp->findLiveSlot(slot_index, id);
+    if (not slot_p) { return make_error_code(errc::window_not_created); }
+    return fn(display_sp->m_platform, slot_p->m_platform);
 }
 
-Window::~Window() noexcept
-{
-    (void)this->destroy();
-}
+} // namespace
+
+int version() noexcept { return 1; }
+
+Window::~Window() noexcept { (void)this->destroy(); }
 
 Window::Window(Window && other) noexcept :
     m_display_wp(std::move(other.m_display_wp)),
@@ -53,8 +62,7 @@ WindowStateSnapshot Window::getStateSnapshot() const noexcept
     const auto display_sp = m_display_wp.lock();
     if (not display_sp) { return {}; }
     const auto * slot_p = display_sp->findLiveSlot(m_slot_index, m_id);
-    if (not slot_p) { return {}; }
-    return slot_p->m_state.load();
+    return slot_p ? slot_p->m_state.load() : WindowStateSnapshot {};
 }
 
 PixelSize Window::getPixelSize() const noexcept { return this->getStateSnapshot().m_pixel_size; }
@@ -70,94 +78,20 @@ bool Window::isMaximized() const noexcept { return this->getStateSnapshot().m_ma
 bool Window::isFullscreen() const noexcept { return this->getStateSnapshot().m_fullscreen; }
 bool Window::isCloseRequested() const noexcept { return this->getStateSnapshot().m_close_requested; }
 
-namespace {
-
-template <typename Fn>
-std::error_code mutate_window(
-    const std::weak_ptr<details::DisplayImpl> & display_wp,
-    std::uint32_t slot_index,
-    WindowId id,
-    Fn && fn) noexcept
-{
-    const auto display_sp = display_wp.lock();
-    if (not display_sp) { return make_error_code(errc::window_not_created); }
-    if (not display_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
-    auto * slot_p = display_sp->findLiveSlot(slot_index, id);
-    if (not slot_p) { return make_error_code(errc::window_not_created); }
-    return fn(display_sp->m_platform, slot_p->m_platform);
-}
-
-} // namespace
-
-std::error_code Window::show() noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [](auto & disp, auto & win) noexcept {
-        return platform::window_show(disp, win);
-    });
-}
-
-std::error_code Window::hide() noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [](auto & disp, auto & win) noexcept {
-        return platform::window_hide(disp, win);
-    });
-}
-
-std::error_code Window::focus() noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [](auto & disp, auto & win) noexcept {
-        return platform::window_focus(disp, win);
-    });
-}
-
-std::error_code Window::setTitle(std::string_view utf8_title) noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [utf8_title](auto & disp, auto & win) noexcept {
-        return platform::window_set_title(disp, win, utf8_title);
-    });
-}
+std::error_code Window::show() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_show); }
+std::error_code Window::hide() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_hide); }
+std::error_code Window::focus() noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, &platform::window_focus); }
+std::error_code Window::setTitle(std::string_view utf8_title) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [utf8_title](auto & d, auto & w) noexcept { return platform::window_set_title(d, w, utf8_title); }); }
+std::error_code Window::setPosition(Position position) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [position](auto & d, auto & w) noexcept { return platform::window_set_position(d, w, position); }); }
+std::error_code Window::setWindowMode(WindowMode mode) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [mode](auto & d, auto & w) noexcept { return platform::window_set_mode(d, w, mode); }); }
+std::error_code Window::setResizable(bool resizable) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [resizable](auto & d, auto & w) noexcept { return platform::window_set_resizable(d, w, resizable); }); }
+std::error_code Window::setBorderless(bool borderless) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [borderless](auto & d, auto & w) noexcept { return platform::window_set_borderless(d, w, borderless); }); }
+std::error_code Window::setCursorMode(CursorMode mode) noexcept { return mutate_window(m_display_wp, m_slot_index, m_id, [mode](auto & d, auto & w) noexcept { return platform::window_set_cursor_mode(d, w, mode); }); }
 
 std::error_code Window::setLogicalSize(LogicalSize size) noexcept
 {
     if (size.isEmpty()) { return make_error_code(errc::invalid_argument); }
-    return mutate_window(m_display_wp, m_slot_index, m_id, [size](auto & disp, auto & win) noexcept {
-        return platform::window_set_logical_size(disp, win, size);
-    });
-}
-
-std::error_code Window::setPosition(Position position) noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [position](auto & disp, auto & win) noexcept {
-        return platform::window_set_position(disp, win, position);
-    });
-}
-
-std::error_code Window::setWindowMode(WindowMode mode) noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [mode](auto & disp, auto & win) noexcept {
-        return platform::window_set_mode(disp, win, mode);
-    });
-}
-
-std::error_code Window::setResizable(bool resizable) noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [resizable](auto & disp, auto & win) noexcept {
-        return platform::window_set_resizable(disp, win, resizable);
-    });
-}
-
-std::error_code Window::setBorderless(bool borderless) noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [borderless](auto & disp, auto & win) noexcept {
-        return platform::window_set_borderless(disp, win, borderless);
-    });
-}
-
-std::error_code Window::setCursorMode(CursorMode mode) noexcept
-{
-    return mutate_window(m_display_wp, m_slot_index, m_id, [mode](auto & disp, auto & win) noexcept {
-        return platform::window_set_cursor_mode(disp, win, mode);
-    });
+    return mutate_window(m_display_wp, m_slot_index, m_id, [size](auto & d, auto & w) noexcept { return platform::window_set_logical_size(d, w, size); });
 }
 
 std::error_code Window::destroy() noexcept

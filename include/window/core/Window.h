@@ -21,10 +21,8 @@ namespace details {
 struct DisplayImpl;
 } // namespace details
 
-// RAII window handle owned by a Display.
-// - Read-only state queries and getNativeHandle() are thread-safe (safe from render / async worker threads).
-// - Mutating methods must be called on the owning Display's thread (returns errc::wrong_thread otherwise).
-// - Graphics API surfaces / swapchains created from getNativeHandle() must be destroyed before Window / Display.
+// Graphics API surfaces/swapchains created from getNativeHandle() must be destroyed before Window/Display.
+// Mutators require the owning Display thread (errc::wrong_thread otherwise); queries are thread-safe.
 class Window
 {
     friend class Display;
@@ -35,11 +33,9 @@ public:
     LCF_WINDOW_API Window(Window && other) noexcept;
     Window & operator=(const Window &) = delete;
     LCF_WINDOW_API Window & operator=(Window && other) noexcept;
-public:
     LCF_WINDOW_API explicit operator bool() const noexcept;
+public:
     WindowId getId() const noexcept { return m_id; }
-
-    // Thread-safe queries (lock-free torn-free snapshot; safe to call from render threads).
     LCF_WINDOW_API std::expected<WindowHandle, std::error_code> getNativeHandle() const noexcept;
     LCF_WINDOW_API WindowStateSnapshot getStateSnapshot() const noexcept;
     LCF_WINDOW_API PixelSize getPixelSize() const noexcept;
@@ -54,8 +50,6 @@ public:
     LCF_WINDOW_API bool isMaximized() const noexcept;
     LCF_WINDOW_API bool isFullscreen() const noexcept;
     LCF_WINDOW_API bool isCloseRequested() const noexcept;
-
-    // Owner-thread mutations.
     LCF_WINDOW_API std::error_code show() noexcept;
     LCF_WINDOW_API std::error_code hide() noexcept;
     LCF_WINDOW_API std::error_code focus() noexcept;

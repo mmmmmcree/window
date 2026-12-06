@@ -8,6 +8,19 @@ export namespace lcf::win {
 
 using lcf::win::version;
 
+namespace config {
+using lcf::win::config::k_default_max_windows;
+using lcf::win::config::k_default_event_queue_capacity;
+using lcf::win::config::k_default_overflow_policy;
+using lcf::win::config::k_default_coalesce_mouse_moves;
+using lcf::win::config::k_default_coalesce_resizes;
+using lcf::win::config::k_default_capture_timestamps;
+using lcf::win::config::k_default_window_logical_size;
+using lcf::win::config::k_default_window_flags;
+using lcf::win::config::k_default_cursor_mode;
+using lcf::win::config::k_fallback_display_pixel_size;
+} // namespace config
+
 // Error handling
 using lcf::win::errc;
 using lcf::win::error_category;

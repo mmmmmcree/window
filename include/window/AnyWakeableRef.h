@@ -10,8 +10,7 @@
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-// Non-owning type-erased wake target notified when window events become available.
-// Borrowed target must outlive the Display or be cleared before destruction.
+// Non-owning: the borrowed target must outlive the Display or be cleared before destruction.
 class AnyWakeableRef
 {
 public:
@@ -26,8 +25,8 @@ public:
     AnyWakeableRef(AnyWakeableRef &&) noexcept = default;
     AnyWakeableRef & operator=(const AnyWakeableRef &) noexcept = default;
     AnyWakeableRef & operator=(AnyWakeableRef &&) noexcept = default;
-public:
     explicit operator bool() const noexcept { return m_wake_f != nullptr; }
+public:
     void wake() const noexcept { if (m_wake_f) { m_wake_f(m_wakeable_p); } }
 private:
     void * m_wakeable_p = nullptr;

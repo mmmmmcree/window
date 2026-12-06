@@ -29,7 +29,6 @@ namespace lcf::win {
 
 class Display;
 
-// Lazy std::ranges::input_range / view draining pending events directly from a Display.
 class EventDrainView : public std::ranges::view_interface<EventDrainView>
 {
     class Iterator
@@ -76,12 +75,9 @@ private:
     std::size_t m_max_count = 0;
 };
 
-// OS display connection, multi-window factory, and zero-thread cooperative OS event pump.
-// - Never owns or spawns threads internally.
-// - Creation, window creation/mutation, pumping, waiting, and destruction must run on a single
-//   owner thread (on macOS AppKit requires Thread 0; on Win32 / Linux any fixed thread is allowed).
-// - wake(), tryPopEvent(), drainEvents(), and pending-count queries are thread-safe so event
-//   handling can be offloaded to external worker threads (e.g. lcf::async).
+// Zero-thread cooperative OS event pump.
+// Owner-thread affinity: macOS AppKit requires Thread 0; Win32/Linux allow any fixed thread.
+// wake(), tryPopEvent(), and drainEvents() are thread-safe for off-thread consumption.
 class Display
 {
 public:
@@ -102,41 +98,24 @@ public:
     LCF_WINDOW_API bool isOwnerThread() const noexcept;
     LCF_WINDOW_API std::size_t getActiveWindowCount() const noexcept;
     LCF_WINDOW_API std::size_t getMaxWindowCount() const noexcept;
-    // Monitor / display queries (owner thread).
     LCF_WINDOW_API std::expected<DisplayInfo, std::error_code> getPrimaryDisplay() const noexcept;
     LCF_WINDOW_API std::size_t getDisplayCount() const noexcept;
     LCF_WINDOW_API std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept;
     LCF_WINDOW_API std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept;
-    // Window creation (owner thread).
     LCF_WINDOW_API std::expected<Window, std::error_code> createWindow(const WindowCreateInfo & info = {}) noexcept;
-    // Cooperative OS event pump interface (owner thread; zero internal threads).
-    // driveOne() pumps at most one OS message; pumpEvents(max_count) pumps up to max_count (0 = all ready).
     LCF_WINDOW_API StepReport driveOne() noexcept;
     LCF_WINDOW_API StepReport pumpEvents(std::size_t max_count = 0) noexcept;
-    // Blocks in the native OS wait primitive until an OS event arrives, wake() is called, or deadline expires.
     LCF_WINDOW_API std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept;
-    // Wait-readiness query for cooperative event loops (duck-type compatible with lcf::async::can_wait).
-    // Returns true when no OS messages or cross-thread wake signals are pending on the pump.
     LCF_WINDOW_API bool canWait() const noexcept;
-    // Thread-safe wakeup for a sleeping waitUntil() (satisfies wakeable_c and lcf::async::wakeable_c).
     LCF_WINDOW_API void wake() noexcept;
-    // Edge-triggered wake target notified whenever new events are enqueued into the ring buffer.
     LCF_WINDOW_API void setWakeTarget(AnyWakeableRef wake_target) noexcept;
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
     void setWakeTarget(Target & wake_target) noexcept { this->setWakeTarget(AnyWakeableRef {wake_target}); }
-    // Optional synchronous live-resize observer invoked during OS modal resize drags.
     LCF_WINDOW_API void setLiveResizeObserver(AnyLiveResizeObserverRef observer) noexcept;
     template <live_resize_observer_c Observer>
     requires (not std::same_as<std::remove_cv_t<Observer>, AnyLiveResizeObserverRef>) and (not std::is_const_v<Observer>)
-    void setLiveResizeObserver(Observer & observer) noexcept
-    {
-        this->setLiveResizeObserver(AnyLiveResizeObserverRef {observer});
-    }
-    // Thread-safe event consumption (safe to call from a dedicated consumer / async worker thread,
-    // or on the owner thread).
-    // - drainEvents(out) drains a batch under a single lock and returns the populated subspan.
-    // - drainEvents() / drainEvents(max_count) returns a lazy std::ranges::view without a buffer.
+    void setLiveResizeObserver(Observer & observer) noexcept { this->setLiveResizeObserver(AnyLiveResizeObserverRef {observer}); }
     LCF_WINDOW_API std::optional<Event> tryPopEvent() noexcept;
     LCF_WINDOW_API std::span<Event> drainEvents(std::span<Event> out) noexcept;
     EventDrainView drainEvents() noexcept { return EventDrainView {*this}; }
@@ -152,10 +131,7 @@ private:
 
 inline EventDrainView::Iterator & EventDrainView::Iterator::operator++() noexcept
 {
-    if (not m_display_p or m_remaining == 0u) {
-        m_current.reset();
-        return *this;
-    }
+    if (not m_display_p or m_remaining == 0u) { m_current.reset(); return *this; }
     --m_remaining;
     m_current = m_display_p->tryPopEvent();
     return *this;
