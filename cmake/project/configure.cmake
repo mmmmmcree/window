@@ -1,9 +1,9 @@
 # Library-private platform sources and compilation settings; keep OS headers strictly out of public headers.
 if(WIN32)
-    target_sources(${lib_target} PRIVATE
-        src/platform/win32/win32_display.cpp
-        src/platform/win32/win32_window.cpp
-    )
+    file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/platform/win32/*.cpp")
+    target_sources(${lib_target} PRIVATE ${_platform_sources})
     target_compile_definitions(${lib_target} PRIVATE
         NOMINMAX
         WIN32_LEAN_AND_MEAN
@@ -15,9 +15,11 @@ if(WIN32)
         gdi32
     )
 elseif(APPLE)
-    target_sources(${lib_target} PRIVATE
-        src/platform/macos/platform_macos.mm
-    )
+    file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/platform/macos/*.cpp"
+        "${lib_root}/src/platform/macos/*.mm")
+    target_sources(${lib_target} PRIVATE ${_platform_sources})
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE
         Threads::Threads
@@ -34,13 +36,10 @@ elseif(APPLE)
         OBJCXX_EXTENSIONS OFF
     )
 elseif(UNIX)
-    target_sources(${lib_target} PRIVATE
-        src/platform/linux/linux_dispatch.cpp
-        src/platform/linux/wayland_loader.cpp
-        src/platform/linux/wayland_backend.cpp
-        src/platform/linux/xcb_loader.cpp
-        src/platform/linux/xcb_backend.cpp
-    )
+    file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/platform/linux/*.cpp")
+    target_sources(${lib_target} PRIVATE ${_platform_sources})
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 else()
