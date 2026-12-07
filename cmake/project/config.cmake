@@ -1,4 +1,4 @@
-# Per-library identity and explicit file lists. Consumers select BUILD_SHARED_LIBS.
+# Per-library identity and platform-independent file lists. Consumers select BUILD_SHARED_LIBS.
 set(lib_name window)
 set(lib_package LCFWindow)
 set(lib_version 0.1.0)
@@ -16,25 +16,6 @@ set(lib_sources
     src/error.cpp
     src/window.cpp
 )
-
-if(WIN32)
-    list(APPEND lib_sources
-        src/platform/win32/win32_display.cpp
-        src/platform/win32/win32_window.cpp
-    )
-elseif(APPLE)
-    list(APPEND lib_sources src/platform/macos/platform_macos.mm)
-elseif(UNIX)
-    list(APPEND lib_sources
-        src/platform/linux/linux_dispatch.cpp
-        src/platform/linux/wayland_loader.cpp
-        src/platform/linux/wayland_backend.cpp
-        src/platform/linux/xcb_loader.cpp
-        src/platform/linux/xcb_backend.cpp
-    )
-else()
-    message(FATAL_ERROR "Unsupported platform for lcf::win.")
-endif()
 
 set(lib_module_files modules/window.cppm)
 set(lib_module_name lcf.window)
