@@ -24,9 +24,9 @@ struct PointerLeaveEvent {};
 
 struct ResizeEvent
 {
-    constexpr PixelSize getPixelSize() const noexcept { return m_pixel_size; }
-    constexpr LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
-    constexpr std::uint64_t getEpoch() const noexcept { return m_epoch; }
+    [[nodiscard]] constexpr PixelSize getPixelSize() const noexcept { return m_pixel_size; }
+    [[nodiscard]] constexpr LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
+    [[nodiscard]] constexpr std::uint64_t getEpoch() const noexcept { return m_epoch; }
 
     PixelSize m_pixel_size {};
     LogicalSize m_logical_size {};
@@ -35,16 +35,16 @@ struct ResizeEvent
 
 struct MoveEvent
 {
-    constexpr Position getPosition() const noexcept { return m_position; }
+    [[nodiscard]] constexpr Position getPosition() const noexcept { return m_position; }
 
     Position m_position {};
 };
 
 struct DpiChangedEvent
 {
-    constexpr ContentScale getScale() const noexcept { return m_scale; }
-    constexpr PixelSize getPixelSize() const noexcept { return m_pixel_size; }
-    constexpr LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
+    [[nodiscard]] constexpr ContentScale getScale() const noexcept { return m_scale; }
+    [[nodiscard]] constexpr PixelSize getPixelSize() const noexcept { return m_pixel_size; }
+    [[nodiscard]] constexpr LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
 
     ContentScale m_scale {};
     PixelSize m_pixel_size {};
@@ -53,9 +53,9 @@ struct DpiChangedEvent
 
 struct KeyPressedEvent
 {
-    constexpr KeyCode getKey() const noexcept { return m_key; }
-    constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
-    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    [[nodiscard]] constexpr KeyCode getKey() const noexcept { return m_key; }
+    [[nodiscard]] constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
+    [[nodiscard]] constexpr KeyModFlags getMods() const noexcept { return m_mods; }
 
     std::uint32_t m_native_scancode = 0;
     KeyCode m_key = KeyCode::eUnknown;
@@ -64,9 +64,9 @@ struct KeyPressedEvent
 
 struct KeyRepeatEvent
 {
-    constexpr KeyCode getKey() const noexcept { return m_key; }
-    constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
-    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    [[nodiscard]] constexpr KeyCode getKey() const noexcept { return m_key; }
+    [[nodiscard]] constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
+    [[nodiscard]] constexpr KeyModFlags getMods() const noexcept { return m_mods; }
 
     std::uint32_t m_native_scancode = 0;
     KeyCode m_key = KeyCode::eUnknown;
@@ -75,9 +75,9 @@ struct KeyRepeatEvent
 
 struct KeyReleasedEvent
 {
-    constexpr KeyCode getKey() const noexcept { return m_key; }
-    constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
-    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    [[nodiscard]] constexpr KeyCode getKey() const noexcept { return m_key; }
+    [[nodiscard]] constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
+    [[nodiscard]] constexpr KeyModFlags getMods() const noexcept { return m_mods; }
 
     std::uint32_t m_native_scancode = 0;
     KeyCode m_key = KeyCode::eUnknown;
@@ -86,8 +86,8 @@ struct KeyReleasedEvent
 
 struct TextInputEvent
 {
-    constexpr std::string_view getText() const noexcept { return {m_utf8.data(), m_length}; }
-    constexpr std::uint8_t getLength() const noexcept { return m_length; }
+    [[nodiscard]] constexpr std::string_view getText() const noexcept { return {m_utf8.data(), m_length}; }
+    [[nodiscard]] constexpr std::uint8_t getLength() const noexcept { return m_length; }
 
     std::array<char, 23> m_utf8 {};
     std::uint8_t m_length = 0;
@@ -95,11 +95,11 @@ struct TextInputEvent
 
 struct PointerMoveEvent
 {
-    constexpr float getX() const noexcept { return m_x; }
-    constexpr float getY() const noexcept { return m_y; }
-    constexpr float getDeltaX() const noexcept { return m_delta_x; }
-    constexpr float getDeltaY() const noexcept { return m_delta_y; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    [[nodiscard]] constexpr float getX() const noexcept { return m_x; }
+    [[nodiscard]] constexpr float getY() const noexcept { return m_y; }
+    [[nodiscard]] constexpr float getDeltaX() const noexcept { return m_delta_x; }
+    [[nodiscard]] constexpr float getDeltaY() const noexcept { return m_delta_y; }
+    [[nodiscard]] constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
 
     float m_x = 0.0f;
     float m_y = 0.0f;
@@ -111,9 +111,9 @@ struct PointerMoveEvent
 // Unaccelerated hardware relative motion emitted in CursorMode::eLocked (e.g. Win32 Raw Input).
 struct RawMouseDeltaEvent
 {
-    constexpr float getDeltaX() const noexcept { return m_delta_x; }
-    constexpr float getDeltaY() const noexcept { return m_delta_y; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    [[nodiscard]] constexpr float getDeltaX() const noexcept { return m_delta_x; }
+    [[nodiscard]] constexpr float getDeltaY() const noexcept { return m_delta_y; }
+    [[nodiscard]] constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
 
     float m_delta_x = 0.0f;
     float m_delta_y = 0.0f;
@@ -122,11 +122,11 @@ struct RawMouseDeltaEvent
 
 struct MouseButtonPressedEvent
 {
-    constexpr MouseButton getButton() const noexcept { return m_button; }
-    constexpr float getX() const noexcept { return m_x; }
-    constexpr float getY() const noexcept { return m_y; }
-    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    [[nodiscard]] constexpr MouseButton getButton() const noexcept { return m_button; }
+    [[nodiscard]] constexpr float getX() const noexcept { return m_x; }
+    [[nodiscard]] constexpr float getY() const noexcept { return m_y; }
+    [[nodiscard]] constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    [[nodiscard]] constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
 
     float m_x = 0.0f;
     float m_y = 0.0f;
@@ -137,11 +137,11 @@ struct MouseButtonPressedEvent
 
 struct MouseButtonReleasedEvent
 {
-    constexpr MouseButton getButton() const noexcept { return m_button; }
-    constexpr float getX() const noexcept { return m_x; }
-    constexpr float getY() const noexcept { return m_y; }
-    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    [[nodiscard]] constexpr MouseButton getButton() const noexcept { return m_button; }
+    [[nodiscard]] constexpr float getX() const noexcept { return m_x; }
+    [[nodiscard]] constexpr float getY() const noexcept { return m_y; }
+    [[nodiscard]] constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    [[nodiscard]] constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
 
     float m_x = 0.0f;
     float m_y = 0.0f;
@@ -152,10 +152,10 @@ struct MouseButtonReleasedEvent
 
 struct MouseScrollEvent
 {
-    constexpr float getDeltaX() const noexcept { return m_delta_x; }
-    constexpr float getDeltaY() const noexcept { return m_delta_y; }
-    constexpr ScrollMode getMode() const noexcept { return m_mode; }
-    constexpr KeyModFlags getMods() const noexcept { return m_mods; }
+    [[nodiscard]] constexpr float getDeltaX() const noexcept { return m_delta_x; }
+    [[nodiscard]] constexpr float getDeltaY() const noexcept { return m_delta_y; }
+    [[nodiscard]] constexpr ScrollMode getMode() const noexcept { return m_mode; }
+    [[nodiscard]] constexpr KeyModFlags getMods() const noexcept { return m_mods; }
 
     float m_delta_x = 0.0f; // +X = right, +Y = up/forward.
     float m_delta_y = 0.0f;
@@ -165,7 +165,7 @@ struct MouseScrollEvent
 
 struct CursorModeChangedEvent
 {
-    constexpr CursorMode getMode() const noexcept { return m_mode; }
+    [[nodiscard]] constexpr CursorMode getMode() const noexcept { return m_mode; }
 
     CursorMode m_mode = CursorMode::eNormal;
 };
@@ -195,8 +195,8 @@ using EventPayload = std::variant<
 
 struct Event
 {
-    constexpr WindowId getWindowId() const noexcept { return m_window_id; }
-    constexpr const EventPayload & getPayload() const noexcept { return m_payload; }
+    [[nodiscard]] constexpr WindowId getWindowId() const noexcept { return m_window_id; }
+    [[nodiscard]] constexpr const EventPayload & getPayload() const noexcept { return m_payload; }
 
     WindowId m_window_id = WindowId::eInvalid;
     EventPayload m_payload {};
@@ -206,10 +206,10 @@ struct TimedEvent
 {
     using clock_t = std::chrono::steady_clock;
 
-    constexpr const Event & getEvent() const noexcept { return m_event; }
-    constexpr WindowId getWindowId() const noexcept { return m_event.getWindowId(); }
-    constexpr const EventPayload & getPayload() const noexcept { return m_event.getPayload(); }
-    constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
+    [[nodiscard]] constexpr const Event & getEvent() const noexcept { return m_event; }
+    [[nodiscard]] constexpr WindowId getWindowId() const noexcept { return m_event.getWindowId(); }
+    [[nodiscard]] constexpr const EventPayload & getPayload() const noexcept { return m_event.getPayload(); }
+    [[nodiscard]] constexpr clock_t::time_point getTimestamp() const noexcept { return m_timestamp; }
 
     Event m_event {};
     clock_t::time_point m_timestamp {};

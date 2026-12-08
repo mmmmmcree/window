@@ -58,13 +58,13 @@ int main(int argc, char ** argv)
     win::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(512).setCoalesceMouseMoves(true).setWakeTarget(consumer_wake).setLiveResizeObserver(resize_monitor);
 
-    const auto req = options.getStorageRequirements();
+    const auto req = win::get_storage_requirements(options);
     std::vector<std::byte> backing_storage(req.getSizeInBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {backing_storage.data(), backing_storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
-    auto expected_display = win::Display::create(std::move(options));
-    if (not expected_display) { std::cerr << std::format("Display::create failed: {}\n", expected_display.error().message()); return 1; }
+    auto expected_display = win::make_display(options);
+    if (not expected_display) { std::cerr << std::format("make_display failed: {}\n", expected_display.error().message()); return 1; }
     auto display = std::move(*expected_display);
 
     win::WindowOptions win_options;
@@ -80,7 +80,7 @@ int main(int argc, char ** argv)
     const auto [lw, lh] = snap.getLogicalSize();
     std::cout << std::format("Created window id={} pixel={}x{} logical={}x{} scale={}\n",
         std::to_underlying(window.getId()), pw, ph, lw, lh, snap.getScale().getX());
-    if (smoke_mode) { (void)display.pumpEvents(); std::cout << "Smoke test succeeded.\n"; return 0; }
+    if (smoke_mode) { (void)display.dispatchOsEvents(); std::cout << "Smoke test succeeded.\n"; return 0; }
 
     std::atomic<bool> running {true};
     std::atomic<bool> toggle_fullscreen_req {false};
@@ -137,7 +137,7 @@ int main(int argc, char ** argv)
     });
 
     while (running.load(std::memory_order_acquire)) {
-        (void)display.pumpEvents();
+        (void)display.dispatchOsEvents();
         if (toggle_fullscreen_req.exchange(false, std::memory_order_acq_rel)) {
             (void)window.setWindowMode(window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen);
         }

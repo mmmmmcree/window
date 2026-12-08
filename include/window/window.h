@@ -21,6 +21,6 @@
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-LCF_WINDOW_API int version() noexcept;
+[[nodiscard]] LCF_WINDOW_API int version() noexcept;
 
 } // namespace lcf::win

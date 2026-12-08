@@ -787,48 +787,28 @@ std::span<DisplayInfo> query_displays(const PlatformDisplayStorage &, std::span<
     }
 }
 
-StepReport drive_one(PlatformDisplayStorage &, DisplayHost host) noexcept
+std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplayStorage &, DisplayHost host) noexcept
 {
     @autoreleasepool {
-        NSEvent * event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES];
-        if (not event) {
-            (void)host.consumeWakeFlag();
-            return StepReport::make_from_idle();
-        }
-        if (event.type == NSEventTypeApplicationDefined and event.subtype == k_wake_event_subtype) {
-            (void)host.consumeWakeFlag();
-            return StepReport::make_from_succeeded(1u);
-        }
-        [NSApp sendEvent:event];
-        [NSApp updateWindows];
-        return StepReport::make_from_succeeded(1u);
-    }
-}
-
-StepReport pump_events(PlatformDisplayStorage &, DisplayHost host, std::size_t max_count) noexcept
-{
-    @autoreleasepool {
-        std::uint64_t processed = 0u;
-        while (max_count == 0u or processed < max_count) {
-            NSEvent * event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES];
-            if (not event) { break; }
+        std::size_t processed = 0u;
+        while (NSEvent * event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES]) {
             if (event.type == NSEventTypeApplicationDefined and event.subtype == k_wake_event_subtype) {
-                (void)host.consumeWakeFlag();
-            } else {
-                [NSApp sendEvent:event];
+                host.clearWakePending();
+                continue;
             }
+            [NSApp sendEvent:event];
             ++processed;
         }
         if (processed > 0u) { [NSApp updateWindows]; }
-        else { (void)host.consumeWakeFlag(); }
-        return processed > 0u ? StepReport::make_from_succeeded(processed) : StepReport::make_from_idle();
+        else { host.clearWakePending(); }
+        return processed;
     }
 }
 
 std::error_code wait_until(PlatformDisplayStorage &, DisplayHost host, clock_t::time_point deadline) noexcept
 {
     @autoreleasepool {
-        if (host.consumeWakeFlag()) { return {}; }
+        if (host.takeWakePending()) { return {}; }
         NSDate * until_date = nil;
         if (deadline == clock_t::time_point::max()) {
             until_date = [NSDate distantFuture];

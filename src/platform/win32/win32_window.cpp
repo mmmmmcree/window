@@ -108,10 +108,10 @@ void handle_mouse_button(Win32WindowData & win, MouseButton button, bool pressed
 void handle_raw_input(Win32WindowData & win, LPARAM lparam) noexcept
 {
     if (win.m_state.m_cursor_mode != CursorMode::eLocked or not win.m_state.m_focused or win.m_in_size_move) { return; }
-    alignas(8) std::byte stack_buf[sizeof(RAWINPUT) + 64] {};
-    UINT size = sizeof(stack_buf);
-    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, stack_buf, &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1)) { return; }
-    const auto * raw = reinterpret_cast<const RAWINPUT *>(stack_buf);
+    alignas(8) std::array<std::byte, sizeof(RAWINPUT) + 64u> stack_buf {};
+    UINT size = static_cast<UINT>(stack_buf.size());
+    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, stack_buf.data(), &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1)) { return; }
+    const auto * raw = reinterpret_cast<const RAWINPUT *>(stack_buf.data());
     if (raw->header.dwType != RIM_TYPEMOUSE) { return; }
 
     float dx = 0.0f, dy = 0.0f;
@@ -453,7 +453,7 @@ std::error_code window_create(
 
     std::array<wchar_t, 512> title_buf {};
     utf8_to_utf16(options.getTitle(), title_buf.data(), title_buf.size());
-    HWND hwnd = CreateWindowExW(ex_style, disp.m_class_name, title_buf.data(), style, pos_x, pos_y, outer_w, outer_h, nullptr, nullptr, disp.m_hinstance, win);
+    HWND hwnd = CreateWindowExW(ex_style, disp.m_class_name.data(), title_buf.data(), style, pos_x, pos_y, outer_w, outer_h, nullptr, nullptr, disp.m_hinstance, win);
     if (not hwnd) { std::destroy_at(win); return make_error_code(errc::window_creation_failed); }
     win->m_hwnd = hwnd;
 

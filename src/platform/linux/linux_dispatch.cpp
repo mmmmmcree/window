@@ -123,23 +123,13 @@ std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, st
     }
 }
 
-StepReport drive_one(PlatformDisplayStorage & storage, DisplayHost host) noexcept
+std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplayStorage & storage, DisplayHost host) noexcept
 {
     auto & slot = as_linux_display(storage);
     switch (slot.m_backend_kind) {
-        case BackendKind::eWayland: { return linux_wayland::drive_one(slot, host); }
-        case BackendKind::eXcb: { return linux_xcb::drive_one(slot, host); }
-        default: { return StepReport::make_from_error_code(make_error_code(errc::platform_not_supported)); }
-    }
-}
-
-StepReport pump_events(PlatformDisplayStorage & storage, DisplayHost host, std::size_t max_count) noexcept
-{
-    auto & slot = as_linux_display(storage);
-    switch (slot.m_backend_kind) {
-        case BackendKind::eWayland: { return linux_wayland::pump_events(slot, host, max_count); }
-        case BackendKind::eXcb: { return linux_xcb::pump_events(slot, host, max_count); }
-        default: { return StepReport::make_from_error_code(make_error_code(errc::platform_not_supported)); }
+        case BackendKind::eWayland: { return linux_wayland::dispatch_os_events(slot, host); }
+        case BackendKind::eXcb: { return linux_xcb::dispatch_os_events(slot, host); }
+        default: { return std::unexpected(make_error_code(errc::platform_not_supported)); }
     }
 }
 

@@ -927,53 +927,48 @@ std::span<DisplayInfo> query_displays(const LinuxDisplayStorage & storage, std::
     return out.first(written);
 }
 
-StepReport pump_events(LinuxDisplayStorage & storage, DisplayHost host, std::size_t) noexcept
+std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStorage & storage, DisplayHost host) noexcept
 {
     auto & d = as_disp(storage);
     if (not d.m_wl_display or d.m_api_p->display_get_error(d.m_wl_display) != 0) {
-        return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed));
+        return std::unexpected(make_error_code(errc::platform_init_failed));
     }
     flush_display(d);
-    std::uint64_t total = 0u;
+    std::size_t total = 0u;
 
     int dispatched = d.m_api_p->display_dispatch_pending(d.m_wl_display);
-    if (dispatched < 0) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
-    total += static_cast<std::uint64_t>(dispatched);
+    if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
+    total += static_cast<std::size_t>(dispatched);
 
     if (d.m_api_p->display_prepare_read(d.m_wl_display) == 0) {
         pollfd pfd {.fd = d.m_api_p->display_get_fd(d.m_wl_display), .events = POLLIN, .revents = 0};
         if (::poll(&pfd, 1u, 0) > 0 and (pfd.revents & POLLIN)) {
             if (d.m_api_p->display_read_events(d.m_wl_display) < 0) {
-                return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed));
+                return std::unexpected(make_error_code(errc::platform_init_failed));
             }
             dispatched = d.m_api_p->display_dispatch_pending(d.m_wl_display);
-            if (dispatched < 0) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
-            total += static_cast<std::uint64_t>(dispatched);
+            if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
+            total += static_cast<std::size_t>(dispatched);
         } else {
             d.m_api_p->display_cancel_read(d.m_wl_display);
         }
     } else {
         dispatched = d.m_api_p->display_dispatch_pending(d.m_wl_display);
-        if (dispatched < 0) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
-        total += static_cast<std::uint64_t>(dispatched);
+        if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
+        total += static_cast<std::size_t>(dispatched);
     }
 
-    total += pump_key_repeat(d);
-    if (host.consumeWakeFlag()) { d.m_wake_event_fd.drain(); }
+    total += static_cast<std::size_t>(pump_key_repeat(d));
+    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); }
     flush_display(d);
-    return total > 0u ? StepReport::make_from_succeeded(total) : StepReport::make_from_idle();
-}
-
-StepReport drive_one(LinuxDisplayStorage & storage, DisplayHost host) noexcept
-{
-    return pump_events(storage, host, 1u);
+    return total;
 }
 
 std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
 {
     auto & d = as_disp(storage);
     if (not d.m_wl_display or d.m_api_p->display_get_error(d.m_wl_display) != 0) { return make_error_code(errc::platform_init_failed); }
-    if (host.consumeWakeFlag()) { d.m_wake_event_fd.drain(); return {}; }
+    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); return {}; }
     if (d.m_has_repeat and d.m_repeat_next_time < deadline) { deadline = d.m_repeat_next_time; }
 
     // Non-zero means events are already queued in libwayland's client queue; return immediately.
@@ -994,7 +989,7 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, cloc
     }
     if (ret > 0 and (fds[1].revents & POLLIN)) {
         d.m_wake_event_fd.drain();
-        (void)host.consumeWakeFlag();
+        host.clearWakePending();
     }
     if (ret < 0) { return make_error_code(errc::platform_init_failed); }
     return {};

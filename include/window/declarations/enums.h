@@ -25,7 +25,7 @@ enum class WindowId : std::uint32_t
     eInvalid = 0,
 };
 
-constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
+[[nodiscard]] constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
 
 enum class WindowFlags : std::uint32_t
 {
@@ -54,14 +54,6 @@ enum class CursorMode : std::uint8_t
     eHidden,
     eConfined,
     eLocked, // Hidden + confined + raw relative deltas.
-};
-
-enum class StepStatus : std::uint8_t
-{
-    eIdle = 0,
-    eSucceeded,
-    eStopped,
-    eFailed,
 };
 
 enum class OverflowPolicy : std::uint8_t
@@ -129,7 +121,7 @@ enum class MouseButtonFlags : std::uint8_t
 template <>
 inline constexpr bool is_enum_flags_v<MouseButtonFlags> = true;
 
-constexpr MouseButtonFlags to_mouse_button_flag(MouseButton button) noexcept
+[[nodiscard]] constexpr MouseButtonFlags to_mouse_button_flag(MouseButton button) noexcept
 {
     constexpr std::array<MouseButtonFlags, 5> k_table {
         MouseButtonFlags::eLeft,

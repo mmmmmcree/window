@@ -8,8 +8,8 @@ Standalone C++23 dependency-free cross-platform windowing library (namespace `lc
 
 * **Zero third-party dependencies**: Built directly on OS native APIs under `src/platform/{win32,linux,macos}/` — Win32 (`user32`/`gdi32` + Raw Input), Linux (runtime `dlopen` Wayland + XCB with zero compile-time `-dev` headers), and macOS (Objective-C++ Cocoa + `CAMetalLayer`). No SDL, GLFW, or graphics context coupling.
 * **Graphics-API agnostic native handles**: Exposes compile-time isolated `platform::WindowHandle` (Win32 `HWND`/`HINSTANCE`, macOS `CAMetalLayer`/`NSWindow`/`NSView`, Linux `Xcb`/`Wayland`) for Vulkan, Direct3D 12, Metal, and WebGPU without leaking OS headers into `include/window/`.
-* **Zero internal threads (cooperative external driving)**: `Display` never spawns threads. The owner thread drives `driveOne()` / `pumpEvents()` and sleeps with 0% CPU in `waitUntil(deadline)`. Any thread can call `wake()` (satisfies `wakeable_c` / `lcf::async::wakeable_c`), pop/drain events from the bounded ring buffer, or read torn-free `WindowStateSnapshot`s.
-* **Fixed `std::pmr::memory_resource` (zero steady-state heap allocations)**: `DisplayOptions::getStorageRequirements()` computes the exact byte/alignment budget for `Display`, its fixed window slot pool, and its event ring buffer.
+* **Zero internal threads (cooperative external driving)**: `Display` never spawns threads. The owner thread calls `dispatchOsEvents()` and sleeps with 0% CPU in `waitUntil(deadline)`. Any thread can call `wake()` (`wakeable_c<Display>`), pop/drain events from the bounded ring buffer, or read torn-free `WindowStateSnapshot`s.
+* **Fixed `std::pmr::memory_resource` (zero steady-state heap allocations)**: `lcf::win::get_storage_requirements(options)` computes the exact byte/alignment budget for `Display`, its fixed window slot pool, and its event ring buffer.
 * **Battle-tested v1 input & window features**:
   * Multi-window lifecycle, UTF-8 titles, borderless fullscreen with placement restoration, Per-Monitor V2 High-DPI awareness, `WM_DPICHANGED` handling, and flicker-free live resize.
   * Physical scancode keyboard events (left/right modifier separation, AltGr fake-Ctrl filtering), mouse buttons/capture, fractional wheel/horizontal scroll, consecutive mouse-move/resize coalescing, and `CursorMode` (`eNormal`, `eHidden`, `eConfined`, `eLocked` via Win32 Raw Input `WM_INPUT`).
@@ -47,13 +47,13 @@ int main()
     lcf::win::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(512);
 
-    const auto req = options.getStorageRequirements();
+    const auto req = lcf::win::get_storage_requirements(options);
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {
         storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
-    auto display_exp = lcf::win::Display::create(std::move(options));
+    auto display_exp = lcf::win::make_display(options);
     if (not display_exp) { return 1; }
     auto display = std::move(*display_exp);
 
@@ -68,7 +68,7 @@ int main()
     bool running = true;
     std::array<lcf::win::Event, 64> batch {};
     while (running) {
-        (void)display.pumpEvents();
+        (void)display.dispatchOsEvents();
         for (const auto & ev : display.drainEvents(batch)) {
             if (std::holds_alternative<lcf::win::CloseRequestedEvent>(ev.getPayload())) { running = false; }
         }

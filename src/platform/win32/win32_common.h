@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -86,7 +87,7 @@ struct Win32DisplayData
     std::atomic<HWND> m_wake_hwnd {nullptr};
     HANDLE m_waitable_timer = nullptr;
     DWORD m_owner_tid = 0;
-    wchar_t m_class_name[48] {};
+    std::array<wchar_t, 48> m_class_name {};
     GetDpiForWindowFn m_get_dpi_for_window = nullptr;
     GetDpiForMonitorFn m_get_dpi_for_monitor = nullptr;
     AdjustWindowRectExForDpiFn m_adjust_window_rect_for_dpi = nullptr;

@@ -20,8 +20,9 @@ WindowStateSnapshot DisplayHost::loadWindowState(std::uint32_t slot_index) const
 WindowId DisplayHost::getSlotWindowId(std::uint32_t slot_index) const noexcept { return m_impl_p ? m_impl_p->getSlotWindowId(slot_index) : WindowId::eInvalid; }
 PlatformWindowStorage * DisplayHost::getWindowStorage(std::uint32_t slot_index) const noexcept { return m_impl_p ? m_impl_p->getWindowStorage(slot_index) : nullptr; }
 std::size_t DisplayHost::getMaxWindowCount() const noexcept { return m_impl_p ? m_impl_p->getMaxWindowCount() : 0u; }
-bool DisplayHost::consumeWakeFlag() const noexcept { return m_impl_p and m_impl_p->consumeWakeFlag(); }
-bool DisplayHost::isWakeFlagSet() const noexcept { return m_impl_p and m_impl_p->isWakeFlagSet(); }
+void DisplayHost::clearWakePending() const noexcept { if (m_impl_p) { m_impl_p->clearWakePending(); } }
+bool DisplayHost::takeWakePending() const noexcept { return m_impl_p and m_impl_p->takeWakePending(); }
+bool DisplayHost::hasWakePending() const noexcept { return m_impl_p and m_impl_p->hasWakePending(); }
 
 } // namespace lcf::win::details::platform
 
@@ -29,32 +30,27 @@ namespace lcf::win {
 
 namespace stdr = std::ranges;
 
-StorageRequirements DisplayOptions::getStorageRequirementsImpl(std::type_identity<Event> tag) const noexcept
-{ return details::DisplayCore::storage_requirements(*this, tag); }
-StorageRequirements DisplayOptions::getStorageRequirementsImpl(std::type_identity<TimedEvent> tag) const noexcept
-{ return details::DisplayCore::storage_requirements(*this, tag); }
-
 namespace details {
 
 namespace {
 
 template <event_type_c EventT>
-std::expected<std::shared_ptr<DisplayImpl>, std::error_code> create_display_impl(DisplayOptions options, std::type_identity<EventT> tag) noexcept
+std::expected<std::shared_ptr<DisplayImpl>, std::error_code> create_display_impl(const DisplayOptions & options, std::type_identity<EventT> tag) noexcept
 {
     if (options.getMaxWindows() == 0) { return std::unexpected(make_error_code(errc::invalid_window_limit)); }
     if (options.getEventQueueCapacity() == 0) { return std::unexpected(make_error_code(errc::invalid_queue_capacity)); }
-    auto * resource_p = options.getMemoryResource() ? options.getMemoryResource() : std::pmr::get_default_resource();
+    auto & resource = options.getMemoryResource();
     std::shared_ptr<DisplayImpl> impl_sp {};
     try {
-        std::pmr::polymorphic_allocator<DisplayImpl> alloc {resource_p};
-        impl_sp = std::allocate_shared<DisplayImpl>(alloc, tag, options, *resource_p);
+        std::pmr::polymorphic_allocator<DisplayImpl> alloc {std::addressof(resource)};
+        impl_sp = std::allocate_shared<DisplayImpl>(alloc, tag, options, resource);
     } catch (const std::bad_alloc &) { return std::unexpected(make_error_code(errc::out_of_memory)); }
     catch (...) { return std::unexpected(make_error_code(errc::unexpected_exception)); }
     if (const auto ec = platform::display_init(impl_sp->m_platform_display_storage, impl_sp->host(), options.getPlatformOptions())) {
-        impl_sp->m_is_shutdown.store(true, std::memory_order_release);
+        (void)impl_sp->setStateFlag(DisplayStateFlags::eShutdown);
         return std::unexpected(ec);
     }
-    impl_sp->m_platform_ready.store(true, std::memory_order_release);
+    (void)impl_sp->setStateFlag(DisplayStateFlags::ePlatformReady);
     return impl_sp;
 }
 
@@ -65,16 +61,16 @@ StorageRequirements DisplayCore::storage_requirements(const DisplayOptions & opt
 StorageRequirements DisplayCore::storage_requirements(const DisplayOptions & options, std::type_identity<TimedEvent>) noexcept
 { return DisplayImpl::storage_requirements<TimedEvent>(options); }
 
-std::expected<DisplayCore, std::error_code> DisplayCore::create(DisplayOptions options, std::type_identity<Event> tag) noexcept
+std::expected<DisplayCore, std::error_code> DisplayCore::create(const DisplayOptions & options, std::type_identity<Event> tag) noexcept
 {
-    auto impl = create_display_impl(std::move(options), tag);
+    auto impl = create_display_impl(options, tag);
     if (not impl) { return std::unexpected(impl.error()); }
     return DisplayCore {std::move(*impl)};
 }
 
-std::expected<DisplayCore, std::error_code> DisplayCore::create(DisplayOptions options, std::type_identity<TimedEvent> tag) noexcept
+std::expected<DisplayCore, std::error_code> DisplayCore::create(const DisplayOptions & options, std::type_identity<TimedEvent> tag) noexcept
 {
-    auto impl = create_display_impl(std::move(options), tag);
+    auto impl = create_display_impl(options, tag);
     if (not impl) { return std::unexpected(impl.error()); }
     return DisplayCore {std::move(*impl)};
 }
@@ -127,7 +123,7 @@ std::span<DisplayInfo> DisplayCore::queryDisplays(std::span<DisplayInfo> out) co
 
 std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowOptions & options) noexcept
 {
-    if (not m_impl_sp or m_impl_sp->m_is_shutdown.load(std::memory_order_acquire)) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
+    if (not m_impl_sp or m_impl_sp->hasStateFlag(DisplayStateFlags::eShutdown)) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
     if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
     if (const auto ratio = options.getSizeRatio()) {
         if (not (ratio->first > 0.0f and ratio->first <= 1.0f and ratio->second > 0.0f and ratio->second <= 1.0f)) {
@@ -160,18 +156,11 @@ std::expected<Window, std::error_code> DisplayCore::createWindow(const WindowOpt
     return Window {std::weak_ptr<DisplayImpl> {m_impl_sp}, slot_index, id};
 }
 
-StepReport DisplayCore::driveOne() noexcept
+std::expected<std::size_t, std::error_code> DisplayCore::dispatchOsEvents() noexcept
 {
-    if (not m_impl_sp) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
-    if (not m_impl_sp->isOwnerThread()) { return StepReport::make_from_error_code(make_error_code(errc::wrong_thread)); }
-    return platform::drive_one(m_impl_sp->m_platform_display_storage, m_impl_sp->host());
-}
-
-StepReport DisplayCore::pumpEvents(std::size_t max_count) noexcept
-{
-    if (not m_impl_sp) { return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed)); }
-    if (not m_impl_sp->isOwnerThread()) { return StepReport::make_from_error_code(make_error_code(errc::wrong_thread)); }
-    return platform::pump_events(m_impl_sp->m_platform_display_storage, m_impl_sp->host(), max_count);
+    if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
+    if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
+    return platform::dispatch_os_events(m_impl_sp->m_platform_display_storage, m_impl_sp->host());
 }
 
 std::error_code DisplayCore::waitUntil(clock_t::time_point deadline) noexcept
@@ -183,14 +172,14 @@ std::error_code DisplayCore::waitUntil(clock_t::time_point deadline) noexcept
 
 bool DisplayCore::canWait() const noexcept
 {
-    if (not m_impl_sp or not m_impl_sp->isOwnerThread()) { return true; }
-    return not m_impl_sp->isWakeFlagSet() and not platform::has_pending_os_events(m_impl_sp->m_platform_display_storage);
+    if (not m_impl_sp or not m_impl_sp->isOwnerThread()) { return false; }
+    return not m_impl_sp->hasWakePending() and not platform::has_pending_os_events(m_impl_sp->m_platform_display_storage);
 }
 
 void DisplayCore::wake() noexcept
 {
-    if (not m_impl_sp or m_impl_sp->m_is_shutdown.load(std::memory_order_acquire)) { return; }
-    if (not m_impl_sp->m_wake_pending.exchange(true, std::memory_order_acq_rel)) { platform::wake(m_impl_sp->m_platform_display_storage); }
+    if (not m_impl_sp or m_impl_sp->hasStateFlag(DisplayStateFlags::eShutdown)) { return; }
+    if (not m_impl_sp->setStateFlag(DisplayStateFlags::eWakePending)) { platform::wake(m_impl_sp->m_platform_display_storage); }
 }
 
 void DisplayCore::setWakeTarget(AnyWakeableRef wake_target) noexcept

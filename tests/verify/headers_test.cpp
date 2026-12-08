@@ -136,9 +136,28 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     EXPECT_TRUE(lwin::WindowOptions {}.getTitle().empty());
     EXPECT_EQ(lwin::WindowOptions {}.setTitle("demo").getTitle(), "demo");
     const lwin::DisplayOptions opts {};
-    EXPECT_LT(opts.getStorageRequirements().getSizeInBytes(), opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes());
-    EXPECT_EQ(opts.getStorageRequirements().getSizeInBytes(), lwin::Display::get_storage_requirements(opts).getSizeInBytes());
-    EXPECT_EQ(opts.getStorageRequirements<lwin::TimedEvent>().getSizeInBytes(), lwin::TimedDisplay::get_storage_requirements(opts).getSizeInBytes());
+    EXPECT_EQ(std::addressof(opts.getMemoryResource()), std::pmr::get_default_resource());
+    EXPECT_TRUE(opts.isCoalescingMouseMoves());
+    EXPECT_TRUE(opts.isCoalescingResizes());
+    EXPECT_LT(lwin::get_storage_requirements(opts).getSizeInBytes(), lwin::get_storage_requirements<lwin::TimedEvent>(opts).getSizeInBytes());
+    static_assert((lwin::StorageRequirements {16u, 8u} + lwin::StorageRequirements {4u, 0u}).getSizeInBytes() == 20u);
+    static_assert(lwin::StorageRequirements {}.isEmpty());
+
+    CountingWakeable wake_probe {};
+    lwin::AnyWakeableRef wake_ref = wake_probe;
+    EXPECT_TRUE(static_cast<bool>(wake_ref));
+    EXPECT_EQ(wake_ref, lwin::AnyWakeableRef {wake_probe});
+    EXPECT_FALSE(static_cast<bool>(lwin::AnyWakeableRef {nullptr}));
+    wake_ref.reset();
+    EXPECT_FALSE(static_cast<bool>(wake_ref));
+
+    CountingLiveResizeObserver resize_probe {};
+    lwin::AnyLiveResizeObserverRef resize_ref = resize_probe;
+    EXPECT_TRUE(static_cast<bool>(resize_ref));
+    EXPECT_EQ(resize_ref, lwin::AnyLiveResizeObserverRef {resize_probe});
+    EXPECT_FALSE(static_cast<bool>(lwin::AnyLiveResizeObserverRef {nullptr}));
+    resize_ref.reset();
+    EXPECT_FALSE(static_cast<bool>(resize_ref));
 
     static_assert(std::is_trivially_copyable_v<lwin::platform::WindowHandle>);
     static_assert(not lwin::platform::is_valid(lwin::platform::WindowHandle {}));
@@ -146,10 +165,10 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(std::is_aggregate_v<lwin::platform::WindowHandle>);
     static_assert(sizeof(lwin::platform::WindowHandle) == 16u);
     static_assert(lwin::platform::DisplayOptions {}.getDpiAwareness() == lwin::platform::DisplayOptions::DpiAwareness::ePerMonitorV2);
-    static_assert(lwin::platform::DisplayOptions {}.usesHighResolutionTimer());
+    static_assert(lwin::platform::DisplayOptions {}.isUsingHighResolutionTimer());
     static_assert(not lwin::DisplayOptions {}.setPlatformOptions(
         lwin::platform::DisplayOptions {}.setHighResolutionTimer(false).setDpiAwareness(lwin::platform::DisplayOptions::DpiAwareness::eRespectExisting))
-        .getPlatformOptions().usesHighResolutionTimer());
+        .getPlatformOptions().isUsingHighResolutionTimer());
 #elif defined(__linux__)
     static_assert(std::is_aggregate_v<lwin::platform::XcbWindowHandle>);
     static_assert(std::is_aggregate_v<lwin::platform::WaylandWindowHandle>);
@@ -168,6 +187,10 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
 
 TEST(Error, CustomErrorCategoryAndCodes)
 {
+    const auto ok_ec = lwin::make_error_code(lwin::errc::ok);
+    EXPECT_FALSE(static_cast<bool>(ok_ec));
+    EXPECT_EQ(ok_ec.message(), "success");
+
     const auto ec = lwin::make_error_code(lwin::errc::wrong_thread);
     EXPECT_TRUE(static_cast<bool>(ec));
     EXPECT_EQ(ec, lwin::errc::wrong_thread);
@@ -178,11 +201,11 @@ TEST(Error, CustomErrorCategoryAndCodes)
 
 TEST(Options, RejectsInvalidLimitsAndArguments)
 {
-    EXPECT_EQ(lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(0)).error(), lwin::errc::invalid_window_limit);
-    EXPECT_EQ(lwin::Display::create(lwin::DisplayOptions {}.setEventQueueCapacity(0)).error(), lwin::errc::invalid_queue_capacity);
+    EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(0)).error(), lwin::errc::invalid_window_limit);
+    EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setEventQueueCapacity(0)).error(), lwin::errc::invalid_queue_capacity);
 
 #if defined(_WIN32)
-    auto disp_exp = lwin::Display::create();
+    auto disp_exp = lwin::make_display();
     ASSERT_TRUE(disp_exp.has_value()) << disp_exp.error().message();
     auto & disp = *disp_exp;
     EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setLogicalSize({0u, 100u})).error(), lwin::errc::invalid_argument);
@@ -200,14 +223,14 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
         std::pmr::monotonic_buffer_resource tiny_pool {tiny.data(), tiny.size(), std::pmr::null_memory_resource()};
         lwin::DisplayOptions tiny_opts;
         tiny_opts.setMaxWindows(4).setEventQueueCapacity(32).setMemoryResource(tiny_pool);
-        auto res = lwin::Display::create(std::move(tiny_opts));
+        auto res = lwin::make_display(tiny_opts);
         ASSERT_FALSE(res.has_value());
         EXPECT_EQ(res.error(), lwin::errc::out_of_memory);
     }
 
     lwin::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(64);
-    const auto req = options.getStorageRequirements();
+    const auto req = lwin::get_storage_requirements(options);
     ASSERT_GT(req.getSizeInBytes(), 0u);
 
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
@@ -216,7 +239,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
     options.setMemoryResource(counting);
 
     {
-        auto disp_exp = lwin::Display::create(std::move(options));
+        auto disp_exp = lwin::make_display(options);
         ASSERT_TRUE(disp_exp.has_value()) << disp_exp.error().message();
         auto disp = std::move(*disp_exp);
         EXPECT_GT(counting.getAllocCount(), 0u);
@@ -235,7 +258,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
         EXPECT_FALSE(static_cast<bool>(win.setCursorMode(lwin::CursorMode::eHidden)));
         EXPECT_FALSE(static_cast<bool>(win.setCursorMode(lwin::CursorMode::eNormal)));
 
-        (void)disp.pumpEvents();
+        (void)disp.dispatchOsEvents();
         std::array<lwin::Event, 16> batch {};
         (void)disp.drainEvents(batch);
         EXPECT_FALSE(static_cast<bool>(win.destroy()));
@@ -246,7 +269,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
 
 TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
 {
-    auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
+    auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
     ASSERT_TRUE(disp_exp.has_value()) << disp_exp.error().message();
     auto disp = std::move(*disp_exp);
 
@@ -318,7 +341,7 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
     lwin::Window * shared_window_p = nullptr;
 
     std::thread owner_thread([&] {
-        auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
+        auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
         ASSERT_TRUE(disp_exp.has_value());
         auto disp = std::move(*disp_exp);
         ASSERT_TRUE(disp.isOwnerThread());
@@ -333,7 +356,7 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
 
         const auto start = lwin::Display::clock_t::now();
         while (not stop_requested.load(std::memory_order_acquire)) {
-            (void)disp.pumpEvents();
+            (void)disp.dispatchOsEvents();
             if (disp.canWait()) { (void)disp.waitUntil(start + std::chrono::seconds(5)); }
         }
         woke_up.store(lwin::Display::clock_t::now() - start < std::chrono::milliseconds(1500), std::memory_order_release);
@@ -344,9 +367,10 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
     while (not ready.load(std::memory_order_acquire)) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
 
     EXPECT_FALSE(shared_display_p->isOwnerThread());
+    EXPECT_FALSE(shared_display_p->canWait());
     EXPECT_EQ(shared_window_p->show(), lwin::errc::wrong_thread);
     EXPECT_EQ(shared_window_p->setTitle("nope"), lwin::errc::wrong_thread);
-    EXPECT_EQ(shared_display_p->pumpEvents().getErrorCode(), lwin::errc::wrong_thread);
+    EXPECT_EQ(shared_display_p->dispatchOsEvents().error(), lwin::errc::wrong_thread);
 
     const auto snap = shared_window_p->getStateSnapshot();
     EXPECT_GT(snap.getPixelSize().getWidth(), 0u);
@@ -367,12 +391,12 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     lwin::DisplayOptions options;
     options.setMaxWindows(2).setEventQueueCapacity(64).setCoalesceMouseMoves(true).setCoalesceResizes(true)
         .setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
-    const auto timed_req = options.getStorageRequirements<lwin::TimedEvent>();
+    const auto timed_req = lwin::get_storage_requirements<lwin::TimedEvent>(options);
     std::vector<std::byte> timed_storage(timed_req.getSizeInBytes() + timed_req.getAlignment());
     std::pmr::monotonic_buffer_resource timed_pool {timed_storage.data(), timed_storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(timed_pool);
 
-    auto disp_exp = lwin::TimedDisplay::create(std::move(options));
+    auto disp_exp = lwin::make_display<lwin::TimedEvent>(options);
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
 
@@ -384,7 +408,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
 
     const std::uint64_t epoch_before = win.getResizeEpoch();
     ASSERT_FALSE(static_cast<bool>(win.setLogicalSize({420u, 260u})));
-    (void)disp.pumpEvents();
+    (void)disp.dispatchOsEvents();
     EXPECT_GT(win.getResizeEpoch(), epoch_before);
     EXPECT_GE(live_resize.m_count.load(), 1);
     EXPECT_EQ(live_resize.m_last_window_id.load(), win.getId());
@@ -421,9 +445,9 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     PostMessageW(hwnd, 0x020E, MAKEWPARAM(0, static_cast<WORD>(static_cast<SHORT>(-WHEEL_DELTA / 2))), 0);
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
 
-    const auto report = disp.pumpEvents();
-    EXPECT_TRUE(report.isSucceeded());
-    EXPECT_GE(report.getCount(), 10u);
+    const auto dispatched = disp.dispatchOsEvents();
+    ASSERT_TRUE(dispatched.has_value());
+    EXPECT_GE(*dispatched, 10u);
     EXPECT_EQ(wakeable.m_wakes.load(), wakes_after_drain + 1);
     EXPECT_TRUE(win.isCloseRequested());
 
@@ -493,7 +517,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
 TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
 {
     const auto run_policy = [](lwin::OverflowPolicy policy) {
-        auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(2).setOverflowPolicy(policy));
+        auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(2).setOverflowPolicy(policy));
         EXPECT_TRUE(disp_exp.has_value());
         auto disp = std::move(*disp_exp);
         auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("overflow").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
@@ -504,7 +528,7 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
         for (const std::uint16_t sc : std::array<std::uint16_t, 4> {0x1E, 0x30, 0x2E, 0x20}) {
             PostMessageW(hwnd, WM_KEYDOWN, 0, static_cast<LPARAM>(1u | (static_cast<std::uint64_t>(sc) << 16u)));
         }
-        (void)disp.pumpEvents();
+        (void)disp.dispatchOsEvents();
         EXPECT_EQ(disp.getPendingEventCount(), 2u);
         EXPECT_EQ(disp.getDroppedEventCount(), 2u);
 
@@ -530,7 +554,7 @@ TEST(Win32, OverflowPoliciesDropOldestAndDropNewest)
 
 TEST(Win32, CursorModeFullscreenAndWaitUntilTimeout)
 {
-    auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(32));
+    auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(32));
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
     auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("modes").setLogicalSize({320u, 240u}).addFlags(lwin::WindowFlags::eHidden));
@@ -549,7 +573,7 @@ TEST(Win32, CursorModeFullscreenAndWaitUntilTimeout)
     EXPECT_FALSE(static_cast<bool>(win.setWindowMode(lwin::WindowMode::eWindowed)));
     EXPECT_FALSE(win.isFullscreen());
 
-    (void)disp.pumpEvents();
+    (void)disp.dispatchOsEvents();
     const auto t0 = lwin::Display::clock_t::now();
     EXPECT_FALSE(static_cast<bool>(disp.waitUntil(t0 + std::chrono::milliseconds(25))));
     EXPECT_LT(lwin::Display::clock_t::now() - t0, std::chrono::milliseconds(500));
@@ -557,7 +581,7 @@ TEST(Win32, CursorModeFullscreenAndWaitUntilTimeout)
 
 TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
 {
-    auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(4));
+    auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(1).setEventQueueCapacity(4));
     ASSERT_TRUE(disp_exp.has_value());
     auto disp = std::move(*disp_exp);
     auto win_exp = disp.createWindow(lwin::WindowOptions {}.setTitle("ranges").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden));
@@ -571,12 +595,12 @@ TEST(Win32, EventDrainViewAndWrapAroundBatchDrain)
 
     post_key(0x1E);
     post_key(0x30);
-    (void)disp.pumpEvents();
+    (void)disp.dispatchOsEvents();
     std::array<lwin::Event, 2> first_two {};
     ASSERT_EQ(disp.drainEvents(first_two).size(), 2u);
 
     for (const std::uint16_t sc : std::array<std::uint16_t, 4> {0x2E, 0x20, 0x12, 0x21}) { post_key(sc); }
-    (void)disp.pumpEvents();
+    (void)disp.dispatchOsEvents();
     ASSERT_EQ(disp.getPendingEventCount(), 4u);
 
     std::vector<lwin::KeyCode> partial;
@@ -606,7 +630,7 @@ TEST(Win32, PlatformOptionsRespectExistingDpiAndCoarseTimer)
     options.platformOptions()
         .setDpiAwareness(lwin::platform::DisplayOptions::DpiAwareness::eRespectExisting)
         .setHighResolutionTimer(false);
-    auto disp_exp = lwin::Display::create(std::move(options));
+    auto disp_exp = lwin::make_display(options);
     ASSERT_TRUE(disp_exp.has_value()) << disp_exp.error().message();
     const auto t0 = lwin::Display::clock_t::now();
     EXPECT_FALSE(static_cast<bool>(disp_exp->waitUntil(t0 + std::chrono::milliseconds(15))));
@@ -622,20 +646,20 @@ TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
         std::pmr::monotonic_buffer_resource tiny_pool {tiny.data(), tiny.size(), std::pmr::null_memory_resource()};
         lwin::DisplayOptions tiny_opts;
         tiny_opts.setMaxWindows(4).setEventQueueCapacity(32).setMemoryResource(tiny_pool);
-        auto res = lwin::Display::create(std::move(tiny_opts));
+        auto res = lwin::make_display(tiny_opts);
         ASSERT_FALSE(res.has_value());
         EXPECT_EQ(res.error(), lwin::errc::out_of_memory);
     }
 
     lwin::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(64);
-    const auto req = options.getStorageRequirements();
+    const auto req = lwin::get_storage_requirements(options);
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingMemoryResource counting {pool};
     options.setMemoryResource(counting);
 
-    auto disp_exp = lwin::Display::create(std::move(options));
+    auto disp_exp = lwin::make_display(options);
     if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
     auto disp = std::move(*disp_exp);
     EXPECT_GT(counting.getAllocCount(), 0u);
@@ -654,7 +678,7 @@ TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
     EXPECT_FALSE(static_cast<bool>(win.setCursorMode(lwin::CursorMode::eHidden)));
     EXPECT_FALSE(static_cast<bool>(win.setCursorMode(lwin::CursorMode::eNormal)));
 
-    (void)disp.pumpEvents();
+    (void)disp.dispatchOsEvents();
     std::array<lwin::Event, 16> batch {};
     (void)disp.drainEvents(batch);
     EXPECT_FALSE(static_cast<bool>(win.destroy()));
@@ -664,7 +688,7 @@ TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
 
 TEST(Linux, DisplayQueriesMultiWindowRecyclingAndNativeHandle)
 {
-    auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
+    auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
     if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
     auto disp = std::move(*disp_exp);
 
@@ -722,7 +746,7 @@ TEST(Linux, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
     std::atomic<lwin::Display *> disp_ptr {nullptr};
 
     std::thread ui_thread([&] {
-        auto disp_exp = lwin::Display::create(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
+        auto disp_exp = lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32));
         if (not disp_exp) {
             skipped.store(true, std::memory_order_release);
             ready.store(true, std::memory_order_release);
@@ -731,7 +755,7 @@ TEST(Linux, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
         auto disp = std::move(*disp_exp);
         disp_ptr.store(&disp, std::memory_order_release);
         ready.store(true, std::memory_order_release);
-        (void)disp.pumpEvents();
+        (void)disp.dispatchOsEvents();
         const auto start = lwin::Display::clock_t::now();
         const auto ec = disp.waitUntil(start + std::chrono::seconds(2));
         EXPECT_FALSE(static_cast<bool>(ec));
@@ -747,7 +771,8 @@ TEST(Linux, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     if (auto * d = disp_ptr.load(std::memory_order_acquire)) {
         EXPECT_FALSE(d->isOwnerThread());
-        EXPECT_EQ(d->pumpEvents().getErrorCode(), lwin::errc::wrong_thread);
+        EXPECT_FALSE(d->canWait());
+        EXPECT_EQ(d->dispatchOsEvents().error(), lwin::errc::wrong_thread);
         d->wake();
     }
     ui_thread.join();
@@ -760,12 +785,12 @@ TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
     CountingLiveResizeObserver live_resize {};
     lwin::DisplayOptions options;
     options.setMaxWindows(2).setEventQueueCapacity(64).setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
-    const auto req = options.getStorageRequirements<lwin::TimedEvent>();
+    const auto req = lwin::get_storage_requirements<lwin::TimedEvent>(options);
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
-    auto disp_exp = lwin::TimedDisplay::create(std::move(options));
+    auto disp_exp = lwin::make_display<lwin::TimedEvent>(options);
     if (not disp_exp) { GTEST_SKIP() << "No active Wayland/X11 display server: " << disp_exp.error().message(); }
     auto disp = std::move(*disp_exp);
 
@@ -790,7 +815,7 @@ TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
     EXPECT_FALSE(static_cast<bool>(win.setWindowMode(lwin::WindowMode::eWindowed)));
     EXPECT_FALSE(win.isFullscreen());
 
-    (void)disp.pumpEvents();
+    (void)disp.dispatchOsEvents();
     bool saw_resize = false;
     bool saw_cursor_mode = false;
     for (const auto & ev : disp.drainEvents()) {
@@ -819,7 +844,7 @@ TEST(Linux, PlatformOptionsBackendPreferenceAndAppId)
     {
         lwin::DisplayOptions xcb_opts;
         xcb_opts.setMaxWindows(1).setEventQueueCapacity(16).platformOptions().setBackendPreference(Pref::eXcbOnly);
-        if (auto disp_exp = lwin::Display::create(std::move(xcb_opts))) {
+        if (auto disp_exp = lwin::make_display(xcb_opts)) {
             EXPECT_EQ(disp_exp->getBackendKind(), lwin::BackendKind::eXcb);
             lwin::WindowOptions win_options;
             win_options.setTitle("xcb-app-id").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");
@@ -829,7 +854,7 @@ TEST(Linux, PlatformOptionsBackendPreferenceAndAppId)
     {
         lwin::DisplayOptions wl_opts;
         wl_opts.setMaxWindows(1).setEventQueueCapacity(16).platformOptions().setBackendPreference(Pref::eWaylandOnly);
-        if (auto disp_exp = lwin::Display::create(std::move(wl_opts))) {
+        if (auto disp_exp = lwin::make_display(wl_opts)) {
             EXPECT_EQ(disp_exp->getBackendKind(), lwin::BackendKind::eWayland);
             lwin::WindowOptions win_options;
             win_options.setTitle("wl-app-id").setLogicalSize({200u, 150u}).addFlags(lwin::WindowFlags::eHidden).platformOptions().setAppId("lcf.win.verify");

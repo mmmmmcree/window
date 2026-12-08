@@ -825,44 +825,27 @@ std::span<DisplayInfo> query_displays(const LinuxDisplayStorage & storage, std::
     return out.first(std::min(total, out.size()));
 }
 
-StepReport drive_one(LinuxDisplayStorage & storage, DisplayHost host) noexcept
+std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStorage & storage, DisplayHost host) noexcept
 {
     auto & d = as_disp(storage);
     if (not d.m_connection or d.m_api_p->connection_has_error(d.m_connection)) {
-        return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed));
+        return std::unexpected(make_error_code(errc::platform_init_failed));
     }
     d.m_api_p->flush(d.m_connection);
-    if (XcbPtr<xcb_generic_event_t> ev {pop_next_xcb_event(d)}) {
-        dispatch_xcb_event(d, std::move(ev));
-        return StepReport::make_from_succeeded(1u);
-    }
-    if (host.consumeWakeFlag()) { d.m_wake_event_fd.drain(); }
-    return StepReport::make_from_idle();
-}
-
-StepReport pump_events(LinuxDisplayStorage & storage, DisplayHost host, std::size_t max_count) noexcept
-{
-    auto & d = as_disp(storage);
-    if (not d.m_connection or d.m_api_p->connection_has_error(d.m_connection)) {
-        return StepReport::make_from_error_code(make_error_code(errc::platform_init_failed));
-    }
-    d.m_api_p->flush(d.m_connection);
-    std::uint64_t processed = 0u;
-    while (max_count == 0u or processed < max_count) {
-        XcbPtr<xcb_generic_event_t> ev {pop_next_xcb_event(d)};
-        if (not ev) { break; }
+    std::size_t processed = 0u;
+    while (XcbPtr<xcb_generic_event_t> ev {pop_next_xcb_event(d)}) {
         dispatch_xcb_event(d, std::move(ev));
         ++processed;
     }
-    if (host.consumeWakeFlag()) { d.m_wake_event_fd.drain(); }
-    return processed > 0u ? StepReport::make_from_succeeded(processed) : StepReport::make_from_idle();
+    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); }
+    return processed;
 }
 
 std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
 {
     auto & d = as_disp(storage);
     if (not d.m_connection or d.m_api_p->connection_has_error(d.m_connection)) { return make_error_code(errc::platform_init_failed); }
-    if (host.consumeWakeFlag()) { d.m_wake_event_fd.drain(); return {}; }
+    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); return {}; }
     if (d.m_peeked_event) { return {}; }
     if (auto * queued = d.m_api_p->poll_for_queued_event(d.m_connection)) {
         d.m_peeked_event = queued;
@@ -880,7 +863,7 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, cloc
     if (ret < 0) { return make_error_code(errc::platform_init_failed); }
     if (fds[1].revents & POLLIN) {
         d.m_wake_event_fd.drain();
-        (void)host.consumeWakeFlag();
+        host.clearWakePending();
     }
     return {};
 }

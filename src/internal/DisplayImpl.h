@@ -27,6 +27,25 @@
 
 namespace lcf::win::details {
 
+enum class DisplayStateFlags : std::uint8_t
+{
+    eNone = 0x0u,
+    ePlatformReady = 0x1u << 0,
+    eShutdown = 0x1u << 1,
+    eWakePending = 0x1u << 2,
+};
+
+} // namespace lcf::win::details
+
+namespace lcf::win {
+
+template <>
+inline constexpr bool is_enum_flags_v<details::DisplayStateFlags> = true;
+
+} // namespace lcf::win
+
+namespace lcf::win::details {
+
 struct WindowSlot
 {
     WindowSlot() noexcept = default;
@@ -59,17 +78,32 @@ struct DisplayImpl
         m_event_ring(
             std::in_place_type<EventRingBuffer<EventT>>,
             options.getEventQueueCapacity(), options.getOverflowPolicy(),
-            options.coalescesMouseMoves(), options.coalescesResizes(), resource),
+            options.isCoalescingMouseMoves(), options.isCoalescingResizes(), resource),
         m_slots(options.getMaxWindows(), &resource) {}
 
     ~DisplayImpl() noexcept { this->shutdownOnOwnerThread(); }
-    platform::DisplayHost host() noexcept { return platform::DisplayHost {*this}; }
-    bool isOwnerThread() const noexcept { return std::this_thread::get_id() == m_owner_thread_id; }
+    [[nodiscard]] platform::DisplayHost host() noexcept { return platform::DisplayHost {*this}; }
+    [[nodiscard]] bool isOwnerThread() const noexcept { return std::this_thread::get_id() == m_owner_thread_id; }
+
+    [[nodiscard]] bool hasStateFlag(DisplayStateFlags flag) const noexcept
+    { return has_flags(static_cast<DisplayStateFlags>(m_state.load(std::memory_order_acquire)), flag); }
+
+    bool setStateFlag(DisplayStateFlags flag) noexcept
+    {
+        const auto bit = std::to_underlying(flag);
+        return (m_state.fetch_or(bit, std::memory_order_acq_rel) & bit) != 0u;
+    }
+
+    bool clearStateFlag(DisplayStateFlags flag) noexcept
+    {
+        const auto bit = std::to_underlying(flag);
+        return (m_state.fetch_and(static_cast<std::uint8_t>(~bit), std::memory_order_acq_rel) & bit) != 0u;
+    }
 
     void shutdownOnOwnerThread() noexcept
     {
-        if (m_is_shutdown.exchange(true, std::memory_order_acq_rel)) { return; }
-        if (not m_platform_ready.load(std::memory_order_acquire)) { return; }
+        if (this->setStateFlag(DisplayStateFlags::eShutdown)) { return; }
+        if (not this->hasStateFlag(DisplayStateFlags::ePlatformReady)) { return; }
         for (auto & slot : m_slots) {
             if (is_valid(slot.m_active_id.exchange(WindowId::eInvalid, std::memory_order_acq_rel))) {
                 platform::window_destroy(m_platform_display_storage, slot.m_platform_window_storage, this->host());
@@ -78,7 +112,7 @@ struct DisplayImpl
             }
         }
         platform::display_shutdown(m_platform_display_storage, this->host());
-        m_platform_ready.store(false, std::memory_order_release);
+        (void)this->clearStateFlag(DisplayStateFlags::ePlatformReady);
     }
 
     static bool push_to_ring(EventRingBuffer<Event> & ring, const Event & event) noexcept
@@ -138,9 +172,10 @@ struct DisplayImpl
     { return slot_index < m_slots.size() ? m_slots[slot_index].m_active_id.load(std::memory_order_acquire) : WindowId::eInvalid; }
     platform::PlatformWindowStorage * getWindowStorage(std::uint32_t slot_index) noexcept
     { return slot_index < m_slots.size() ? &m_slots[slot_index].m_platform_window_storage : nullptr; }
-    std::size_t getMaxWindowCount() const noexcept { return m_slots.size(); }
-    bool consumeWakeFlag() noexcept { return m_wake_pending.exchange(false, std::memory_order_acq_rel); }
-    bool isWakeFlagSet() const noexcept { return m_wake_pending.load(std::memory_order_acquire); }
+    [[nodiscard]] std::size_t getMaxWindowCount() const noexcept { return m_slots.size(); }
+    void clearWakePending() noexcept { (void)this->clearStateFlag(DisplayStateFlags::eWakePending); }
+    [[nodiscard]] bool takeWakePending() noexcept { return this->clearStateFlag(DisplayStateFlags::eWakePending); }
+    [[nodiscard]] bool hasWakePending() const noexcept { return this->hasStateFlag(DisplayStateFlags::eWakePending); }
 
     const WindowSlot * findLiveSlot(std::uint32_t slot_index, WindowId id) const noexcept
     {
@@ -158,7 +193,7 @@ struct DisplayImpl
 
     std::error_code destroySlot(std::uint32_t slot_index, WindowId id) noexcept
     {
-        if (not is_valid(id) or slot_index >= m_slots.size() or m_is_shutdown.load(std::memory_order_acquire)) { return {}; }
+        if (not is_valid(id) or slot_index >= m_slots.size() or this->hasStateFlag(DisplayStateFlags::eShutdown)) { return {}; }
         if (not this->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
         auto & slot = m_slots[slot_index];
         WindowId expected = id;
@@ -170,9 +205,7 @@ struct DisplayImpl
     }
 
     std::thread::id m_owner_thread_id {};
-    std::atomic<bool> m_is_shutdown {false};
-    std::atomic<bool> m_platform_ready {false};
-    std::atomic<bool> m_wake_pending {false};
+    std::atomic<std::uint8_t> m_state {0u};
     std::atomic<std::uint32_t> m_next_window_id {1};
     std::atomic<std::size_t> m_active_window_count {0};
     mutable std::mutex m_observer_mutex;

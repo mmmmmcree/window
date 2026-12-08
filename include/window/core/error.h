@@ -4,12 +4,14 @@
 #include <window/export.h>
 
 #include <system_error>
+#include <utility>
 
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-enum class errc
+enum class errc : int
 {
+    ok = 0,
     invalid_argument = 1,
     invalid_queue_capacity,
     invalid_window_limit,
@@ -26,9 +28,9 @@ enum class errc
     unexpected_exception,
 };
 
-LCF_WINDOW_API const std::error_category & error_category() noexcept;
+[[nodiscard]] LCF_WINDOW_API const std::error_category & error_category() noexcept;
 
-inline std::error_code make_error_code(errc value) noexcept { return {static_cast<int>(value), error_category()}; }
+[[nodiscard]] inline std::error_code make_error_code(errc value) noexcept { return {std::to_underlying(value), error_category()}; }
 
 } // namespace lcf::win
 

@@ -3,6 +3,7 @@
 #include <window/core/error.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -94,7 +95,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     if (disp->m_shcore_dll) {
         disp->m_get_dpi_for_monitor = reinterpret_cast<GetDpiForMonitorFn>(reinterpret_cast<void *>(GetProcAddress(disp->m_shcore_dll, "GetDpiForMonitor")));
     }
-    if (options.usesHighResolutionTimer()) {
+    if (options.isUsingHighResolutionTimer()) {
         if (const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll")) {
             if (const auto create_timer = reinterpret_cast<CreateWaitableTimerExWFn>(reinterpret_cast<void *>(GetProcAddress(kernel32, "CreateWaitableTimerExW")))) {
                 disp->m_waitable_timer = create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS);
@@ -103,7 +104,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     }
 
     const std::uint64_t seq = s_class_sequence.fetch_add(1u, std::memory_order_relaxed);
-    std::swprintf(disp->m_class_name, std::size(disp->m_class_name), L"LCFWin_%lu_%llu",
+    std::swprintf(disp->m_class_name.data(), disp->m_class_name.size(), L"LCFWin_%lu_%llu",
         static_cast<unsigned long>(GetCurrentProcessId()), static_cast<unsigned long long>(seq));
 
     WNDCLASSEXW wc {};
@@ -113,12 +114,12 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     wc.hInstance = disp->m_hinstance;
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = disp->m_class_name;
+    wc.lpszClassName = disp->m_class_name.data();
     disp->m_class_atom = RegisterClassExW(&wc);
     if (disp->m_class_atom == 0) { display_shutdown(storage, host); return make_error_code(errc::platform_init_failed); }
 
     // HWND_MESSAGE wake window survives Win32 modal loops where PostThreadMessageW is dropped.
-    HWND wake_hwnd = CreateWindowExW(0, disp->m_class_name, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, disp->m_hinstance, nullptr);
+    HWND wake_hwnd = CreateWindowExW(0, disp->m_class_name.data(), L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, disp->m_hinstance, nullptr);
     if (not wake_hwnd) { display_shutdown(storage, host); return make_error_code(errc::platform_init_failed); }
     disp->m_wake_hwnd.store(wake_hwnd, std::memory_order_release);
     disp->m_initialized = true;
@@ -129,7 +130,7 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost) noexcept
 {
     auto & disp = display_of(storage);
     if (HWND wake_hwnd = disp.m_wake_hwnd.exchange(nullptr, std::memory_order_acq_rel)) { DestroyWindow(wake_hwnd); }
-    if (disp.m_class_atom != 0) { UnregisterClassW(disp.m_class_name, disp.m_hinstance); disp.m_class_atom = 0; }
+    if (disp.m_class_atom != 0) { UnregisterClassW(disp.m_class_name.data(), disp.m_hinstance); disp.m_class_atom = 0; }
     if (disp.m_waitable_timer) { CloseHandle(disp.m_waitable_timer); disp.m_waitable_timer = nullptr; }
     if (disp.m_shcore_dll) { FreeLibrary(disp.m_shcore_dll); disp.m_shcore_dll = nullptr; }
     disp.m_initialized = false;
@@ -166,33 +167,20 @@ std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, st
     return out.first(ctx.m_written);
 }
 
-StepReport drive_one(PlatformDisplayStorage & storage, DisplayHost host) noexcept
-{
-    auto & disp = display_of(storage);
-    MSG msg {};
-    if (not PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { (void)host.consumeWakeFlag(); return StepReport::make_from_idle(); }
-    if (msg.hwnd == disp.m_wake_hwnd.load(std::memory_order_relaxed) and msg.message == k_wm_app_wake) { (void)host.consumeWakeFlag(); return StepReport::make_from_succeeded(0u); }
-    if (msg.message == WM_QUIT) { return StepReport::make_from_stopped(); }
-    TranslateMessage(&msg);
-    DispatchMessageW(&msg);
-    return StepReport::make_from_succeeded(1u);
-}
-
-StepReport pump_events(PlatformDisplayStorage & storage, DisplayHost host, std::size_t max_count) noexcept
+std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplayStorage & storage, DisplayHost host) noexcept
 {
     const HWND wake_hwnd = display_of(storage).m_wake_hwnd.load(std::memory_order_relaxed);
-    std::uint64_t processed = 0;
+    std::size_t processed = 0;
     MSG msg {};
-    while (max_count == 0 or processed < max_count) {
-        if (not PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { break; }
-        if (msg.hwnd == wake_hwnd and msg.message == k_wm_app_wake) { (void)host.consumeWakeFlag(); continue; }
-        if (msg.message == WM_QUIT) { return StepReport::make_from_stopped(processed); }
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.hwnd == wake_hwnd and msg.message == k_wm_app_wake) { host.clearWakePending(); continue; }
+        if (msg.message == WM_QUIT) { break; }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
         ++processed;
     }
-    if (processed == 0u) { (void)host.consumeWakeFlag(); return StepReport::make_from_idle(); }
-    return StepReport::make_from_succeeded(processed);
+    if (processed == 0u) { host.clearWakePending(); }
+    return processed;
 }
 
 bool has_pending_os_events(const PlatformDisplayStorage &) noexcept
@@ -204,11 +192,11 @@ bool has_pending_os_events(const PlatformDisplayStorage &) noexcept
 std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
 {
     auto & disp = display_of(storage);
-    if (host.consumeWakeFlag() or has_pending_os_events(storage)) { return {}; }
+    if (host.takeWakePending() or has_pending_os_events(storage)) { return {}; }
     // MWMO_INPUTAVAILABLE prevents hanging when a message arrived after the last PeekMessageW.
     if (deadline == clock_t::time_point::max()) {
         MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        (void)host.consumeWakeFlag();
+        host.clearWakePending();
         return {};
     }
     const auto now = clock_t::now();
@@ -218,10 +206,10 @@ std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, c
         LARGE_INTEGER due {};
         due.QuadPart = -std::max<LONGLONG>(1, (remaining_ns + 99) / 100);
         if (SetWaitableTimer(disp.m_waitable_timer, &due, 0, nullptr, nullptr, FALSE) != FALSE) {
-            HANDLE handles[1] {disp.m_waitable_timer};
-            MsgWaitForMultipleObjectsEx(1, handles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const std::array<HANDLE, 1> handles {disp.m_waitable_timer};
+            MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()), handles.data(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             CancelWaitableTimer(disp.m_waitable_timer);
-            (void)host.consumeWakeFlag();
+            host.clearWakePending();
             return {};
         }
     }
@@ -229,7 +217,7 @@ std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, c
     const DWORD timeout_ms = remaining_ms >= static_cast<long long>(INFINITE - 1u)
         ? (INFINITE - 1u) : static_cast<DWORD>(std::max<long long>(1, remaining_ms));
     MsgWaitForMultipleObjectsEx(0, nullptr, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-    (void)host.consumeWakeFlag();
+    host.clearWakePending();
     return {};
 }
 

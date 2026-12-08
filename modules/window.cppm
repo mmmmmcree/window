@@ -46,7 +46,6 @@ using lcf::win::is_valid;
 using lcf::win::WindowFlags;
 using lcf::win::WindowMode;
 using lcf::win::CursorMode;
-using lcf::win::StepStatus;
 using lcf::win::OverflowPolicy;
 using lcf::win::KeyCode;
 using lcf::win::KeyModFlags;
@@ -58,7 +57,6 @@ using lcf::win::ScrollMode;
 // Core value structs
 using lcf::win::StorageRequirements;
 using lcf::win::operator+;
-using lcf::win::StepReport;
 using lcf::win::PixelSize;
 using lcf::win::LogicalSize;
 using lcf::win::Position;
@@ -119,5 +117,7 @@ using lcf::win::Window;
 using lcf::win::BasicDisplay;
 using lcf::win::Display;
 using lcf::win::TimedDisplay;
+using lcf::win::make_display;
+using lcf::win::get_storage_requirements;
 
 } // namespace lcf::win
