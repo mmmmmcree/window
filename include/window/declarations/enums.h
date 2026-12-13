@@ -24,7 +24,7 @@ enum class WindowId : std::uint32_t
     eInvalid = 0,
 };
 
-[[nodiscard]] constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
+constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
 
 enum class DisplayFlags : std::uint8_t
 {
@@ -130,7 +130,7 @@ enum class MouseButtonFlags : std::uint8_t
 template <>
 inline constexpr bool is_enum_flags_v<MouseButtonFlags> = true;
 
-[[nodiscard]] constexpr MouseButtonFlags to_mouse_button_flag(MouseButton button) noexcept
+constexpr MouseButtonFlags to_mouse_button_flag(MouseButton button) noexcept
 {
     constexpr std::array<MouseButtonFlags, 5> k_table {
         MouseButtonFlags::eLeft,

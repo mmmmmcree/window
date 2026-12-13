@@ -81,7 +81,7 @@ public:
         }
     }
 
-    [[nodiscard]] int getFd() const noexcept { return m_fd.load(std::memory_order_acquire); }
+    int getFd() const noexcept { return m_fd.load(std::memory_order_acquire); }
 private:
     std::atomic<int> m_fd {-1};
 };

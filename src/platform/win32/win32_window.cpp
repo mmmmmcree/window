@@ -468,7 +468,7 @@ std::error_code window_create(
     win->m_state.m_scale = {actual_scale, actual_scale};
     refresh_client_geometry(*win);
     const bool want_fullscreen = has_flags(options.getFlags(), WindowFlags::eFullscreen);
-    if (want_fullscreen) { (void)window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
+    if (want_fullscreen) { window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
     if (not has_flags(options.getFlags(), WindowFlags::eHidden)) {
         const int show_cmd = has_flags(options.getFlags(), WindowFlags::eMinimized) ? SW_SHOWMINIMIZED
             : ((not want_fullscreen and has_flags(options.getFlags(), WindowFlags::eMaximized)) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);

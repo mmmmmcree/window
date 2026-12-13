@@ -1041,7 +1041,7 @@ std::error_code window_create(
     add_listener(*d.m_api_p, xdg_surf, k_xdg_surface_listener, win);
     add_listener(*d.m_api_p, toplevel, k_xdg_toplevel_listener, win);
 
-    (void)window_set_title(display, win_storage, options.getTitle());
+    window_set_title(display, win_storage, options.getTitle());
     {
         const std::string_view app_id = options.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : options.getPlatformOptions().getAppId();
         const auto ver = d.m_api_p->proxy_get_version(as_proxy(toplevel));

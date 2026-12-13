@@ -35,8 +35,8 @@ public:
     constexpr AnyLiveResizeObserverRef(AnyLiveResizeObserverRef &&) noexcept = default;
     constexpr AnyLiveResizeObserverRef & operator=(const AnyLiveResizeObserverRef &) noexcept = default;
     constexpr AnyLiveResizeObserverRef & operator=(AnyLiveResizeObserverRef &&) noexcept = default;
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return m_callback_f != nullptr; }
-    [[nodiscard]] constexpr bool operator==(const AnyLiveResizeObserverRef &) const noexcept = default;
+    constexpr explicit operator bool() const noexcept { return m_callback_f != nullptr; }
+    constexpr bool operator==(const AnyLiveResizeObserverRef &) const noexcept = default;
 public:
     constexpr void reset() noexcept { m_context_p = nullptr; m_callback_f = nullptr; }
     void notify(WindowId window_id, const ResizeEvent & event) const noexcept { if (m_callback_f) { m_callback_f(m_context_p, window_id, event); } }

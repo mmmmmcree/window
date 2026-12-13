@@ -55,42 +55,42 @@ public:
         }
         return *this;
     }
-    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(m_handle); }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_handle); }
 public:
-    [[nodiscard]] BackendKind getBackendKind() const noexcept { return m_handle.getBackendKind(); }
-    [[nodiscard]] bool isOwnerThread() const noexcept { return m_handle.isOwnerThread(); }
-    [[nodiscard]] std::size_t getActiveWindowCount() const noexcept { return m_handle.getActiveWindowCount(); }
-    [[nodiscard]] std::size_t getMaxWindowCount() const noexcept { return m_handle.getMaxWindowCount(); }
-    [[nodiscard]] std::expected<DisplayInfo, std::error_code> getPrimaryDisplay() const noexcept { return m_handle.getPrimaryDisplay(); }
-    [[nodiscard]] std::size_t getDisplayCount() const noexcept { return m_handle.getDisplayCount(); }
-    [[nodiscard]] std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept { return m_handle.getDisplay(index); }
-    [[nodiscard]] std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept { return m_handle.queryDisplays(out); }
+    BackendKind getBackendKind() const noexcept { return m_handle.getBackendKind(); }
+    bool isOwnerThread() const noexcept { return m_handle.isOwnerThread(); }
+    std::size_t getActiveWindowCount() const noexcept { return m_handle.getActiveWindowCount(); }
+    std::size_t getMaxWindowCount() const noexcept { return m_handle.getMaxWindowCount(); }
+    std::expected<DisplayInfo, std::error_code> getPrimaryDisplay() const noexcept { return m_handle.getPrimaryDisplay(); }
+    std::size_t getDisplayCount() const noexcept { return m_handle.getDisplayCount(); }
+    std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept { return m_handle.getDisplay(index); }
+    std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept { return m_handle.queryDisplays(out); }
     [[nodiscard]] std::expected<Window, std::error_code> createWindow(const WindowOptions & options = {}) noexcept
     {
         auto created = m_handle.createWindow(options);
         if (not created) { return std::unexpected(created.error()); }
         return Window {m_handle.share(), *created};
     }
-    [[nodiscard]] std::expected<std::size_t, std::error_code> dispatchOsEvents() noexcept { return m_handle.dispatchOsEvents(); }
-    [[nodiscard]] std::error_code wait() noexcept { return m_handle.wait(); }
-    [[nodiscard]] std::error_code waitUntil(clock_t::time_point deadline) noexcept { return m_handle.waitUntil(deadline); }
-    [[nodiscard]] bool canWait() const noexcept { return m_handle.canWait(); }
+    std::expected<std::size_t, std::error_code> dispatchOsEvents() noexcept { return m_handle.dispatchOsEvents(); }
+    std::error_code wait() noexcept { return m_handle.wait(); }
+    std::error_code waitUntil(clock_t::time_point deadline) noexcept { return m_handle.waitUntil(deadline); }
+    bool canWait() const noexcept { return m_handle.canWait(); }
     void wake() noexcept { m_handle.wake(); }
     void setWakeTarget(AnyWakeableRef wake_target) noexcept { m_handle.setWakeTarget(wake_target); }
     void setLiveResizeObserver(AnyLiveResizeObserverRef observer) noexcept { m_handle.setLiveResizeObserver(observer); }
-    [[nodiscard]] bool tryPopEvent(EventT & out) noexcept { return m_handle.tryPopEvent(out); }
-    [[nodiscard]] std::optional<EventT> tryPopEvent() noexcept
+    bool tryPopEvent(EventT & out) noexcept { return m_handle.tryPopEvent(out); }
+    std::optional<EventT> tryPopEvent() noexcept
     {
         EventT ev {};
         if (not m_handle.tryPopEvent(ev)) { return std::nullopt; }
         return ev;
     }
-    [[nodiscard]] std::span<EventT> drainEvents(std::span<EventT> out) noexcept { return m_handle.drainEvents(out); }
-    [[nodiscard]] EventDrainView<EventT> drainEvents() noexcept { return EventDrainView<EventT> {*this}; }
-    [[nodiscard]] EventDrainView<EventT> drainEvents(std::size_t max_count) noexcept { return EventDrainView<EventT> {*this, max_count}; }
-    [[nodiscard]] bool hasPendingEvents() const noexcept { return m_handle.hasPendingEvents(); }
-    [[nodiscard]] std::size_t getPendingEventCount() const noexcept { return m_handle.getPendingEventCount(); }
-    [[nodiscard]] std::uint64_t getDroppedEventCount() const noexcept { return m_handle.getDroppedEventCount(); }
+    std::span<EventT> drainEvents(std::span<EventT> out) noexcept { return m_handle.drainEvents(out); }
+    EventDrainView<EventT> drainEvents() noexcept { return EventDrainView<EventT> {*this}; }
+    EventDrainView<EventT> drainEvents(std::size_t max_count) noexcept { return EventDrainView<EventT> {*this, max_count}; }
+    bool hasPendingEvents() const noexcept { return m_handle.hasPendingEvents(); }
+    std::size_t getPendingEventCount() const noexcept { return m_handle.getPendingEventCount(); }
+    std::uint64_t getDroppedEventCount() const noexcept { return m_handle.getDroppedEventCount(); }
 private:
     explicit BasicDisplay(details::DisplayHandle handle) noexcept : m_handle(std::move(handle)) {}
 private:

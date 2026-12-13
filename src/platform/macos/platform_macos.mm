@@ -946,7 +946,7 @@ std::error_code window_create(
         win->m_state.m_visible = not hidden;
         sync_metal_layer_geometry(*win);
 
-        if (fullscreen) { (void)window_set_mode(display, win_storage, WindowMode::eBorderlessFullscreen); }
+        if (fullscreen) { window_set_mode(display, win_storage, WindowMode::eBorderlessFullscreen); }
         else if (has_flags(options.getFlags(), WindowFlags::eMaximized)) { [ns_win zoom:nil]; win->m_state.m_maximized = true; }
 
         if (not hidden) {

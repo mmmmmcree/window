@@ -80,7 +80,7 @@ int main(int argc, char ** argv)
             }
         }
         if (running and display.canWait()) {
-            (void)display.waitUntil(win::Display::clock_t::now() + std::chrono::milliseconds(16));
+            display.waitUntil(win::Display::clock_t::now() + std::chrono::milliseconds(16));
         }
     }
     return 0;

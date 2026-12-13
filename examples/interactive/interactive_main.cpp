@@ -141,12 +141,12 @@ int main(int argc, char ** argv)
     while (running.load(std::memory_order_acquire)) {
         (void)display.dispatchOsEvents();
         if (toggle_fullscreen_req.exchange(false, std::memory_order_acq_rel)) {
-            (void)window.setWindowMode(window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen);
+            window.setWindowMode(window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen);
         }
         if (const int next_cursor = requested_cursor_mode.exchange(-1, std::memory_order_acq_rel); next_cursor >= 0) {
-            (void)window.setCursorMode(static_cast<win::CursorMode>(next_cursor));
+            window.setCursorMode(static_cast<win::CursorMode>(next_cursor));
         }
-        if (running.load(std::memory_order_acquire) and display.canWait()) { (void)display.wait(); }
+        if (running.load(std::memory_order_acquire) and display.canWait()) { display.wait(); }
     }
 
     consumer_wake.wake();

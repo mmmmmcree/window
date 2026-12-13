@@ -38,8 +38,8 @@ class EventDrainView
         Iterator & operator=(const Iterator &) = delete;
         Iterator & operator=(Iterator &&) noexcept = default;
     public:
-        [[nodiscard]] const EventT & operator*() const noexcept { return *m_current_event; }
-        [[nodiscard]] const EventT * operator->() const noexcept { return std::addressof(*m_current_event); }
+        const EventT & operator*() const noexcept { return *m_current_event; }
+        const EventT * operator->() const noexcept { return std::addressof(*m_current_event); }
         Iterator & operator++() noexcept
         {
             if (not m_pop_f or m_remaining_count == 0u) { m_current_event.reset(); return *this; }
@@ -49,7 +49,7 @@ class EventDrainView
             return *this;
         }
         void operator++(int) noexcept { ++(*this); }
-        [[nodiscard]] bool operator==(std::default_sentinel_t) const noexcept { return not m_current_event.has_value(); }
+        bool operator==(std::default_sentinel_t) const noexcept { return not m_current_event.has_value(); }
     private:
         void * m_source_p = nullptr;
         pop_fn_t m_pop_f = nullptr;
@@ -71,15 +71,15 @@ public:
     EventDrainView & operator=(const EventDrainView &) noexcept = default;
     EventDrainView & operator=(EventDrainView &&) noexcept = default;
 public:
-    [[nodiscard]] bool empty() const noexcept { return not m_has_pending_f or m_max_count == 0u or not m_has_pending_f(m_source_p); }
-    [[nodiscard]] Iterator begin() const noexcept
+    bool empty() const noexcept { return not m_has_pending_f or m_max_count == 0u or not m_has_pending_f(m_source_p); }
+    Iterator begin() const noexcept
     {
         if (not m_pop_f or m_max_count == 0u) { return Iterator {}; }
         Iterator it {m_source_p, m_pop_f, m_max_count};
         ++it;
         return it;
     }
-    [[nodiscard]] std::default_sentinel_t end() const noexcept { return {}; }
+    std::default_sentinel_t end() const noexcept { return {}; }
 private:
     void * m_source_p = nullptr;
     pop_fn_t m_pop_f = nullptr;

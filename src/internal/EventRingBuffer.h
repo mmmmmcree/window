@@ -68,7 +68,7 @@ class EventRingBuffer
 public:
     using event_t = EventT;
 public:
-    [[nodiscard]] static constexpr StorageRequirements getStorageRequirements(std::size_t capacity) noexcept
+    static constexpr StorageRequirements getStorageRequirements(std::size_t capacity) noexcept
     { return container_overhead(1u) + storage_requirements_of<EventT>(capacity); }
     EventRingBuffer(std::size_t capacity, OverflowPolicy overflow_policy, DisplayFlags flags, std::pmr::memory_resource & resource) :
         m_ring(capacity, EventT {}, std::addressof(resource)),
@@ -126,9 +126,9 @@ public:
         return out.first(take);
     }
 
-    [[nodiscard]] bool hasPending() const noexcept { return m_pending_count.load(std::memory_order_acquire) != 0u; }
-    [[nodiscard]] std::size_t getPendingCount() const noexcept { return m_pending_count.load(std::memory_order_acquire); }
-    [[nodiscard]] std::uint64_t getDroppedCount() const noexcept { return m_dropped_count.load(std::memory_order_relaxed); }
+    bool hasPending() const noexcept { return m_pending_count.load(std::memory_order_acquire) != 0u; }
+    std::size_t getPendingCount() const noexcept { return m_pending_count.load(std::memory_order_acquire); }
+    std::uint64_t getDroppedCount() const noexcept { return m_dropped_count.load(std::memory_order_relaxed); }
 private:
     bool tryCoalesceBackLocked(const EventT & incoming) noexcept
     {

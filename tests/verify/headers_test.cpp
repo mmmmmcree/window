@@ -300,7 +300,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
 
         (void)disp.dispatchOsEvents();
         std::array<lwin::Event, 16> batch {};
-        (void)disp.drainEvents(batch);
+        disp.drainEvents(batch);
         EXPECT_FALSE(static_cast<bool>(win.destroy()));
         EXPECT_EQ(counting.getAllocCount(), 0u);
         EXPECT_EQ(counting.getAllocBytes(), 0u);
@@ -399,7 +399,7 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
         const auto start = lwin::Display::clock_t::now();
         while (not stop_requested.load(std::memory_order_acquire)) {
             (void)disp.dispatchOsEvents();
-            if (disp.canWait()) { (void)disp.wait(); }
+            if (disp.canWait()) { disp.wait(); }
         }
         woke_up.store(lwin::Display::clock_t::now() - start < std::chrono::milliseconds(1500), std::memory_order_release);
         shared_window_p = nullptr;
@@ -457,7 +457,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     EXPECT_GT(wakeable.m_wakes.load(), 0);
 
     std::array<lwin::TimedEvent, 64> drain_buf {};
-    (void)disp.drainEvents(drain_buf);
+    disp.drainEvents(drain_buf);
     const int wakes_after_drain = wakeable.m_wakes.load();
 
     const auto make_key_lparam = [](std::uint16_t scancode, bool extended, bool repeat) -> LPARAM {
@@ -774,7 +774,7 @@ TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
 
     (void)disp.dispatchOsEvents();
     std::array<lwin::Event, 16> batch {};
-    (void)disp.drainEvents(batch);
+    disp.drainEvents(batch);
     EXPECT_FALSE(static_cast<bool>(win.destroy()));
     EXPECT_EQ(counting.getAllocCount(), 0u);
     EXPECT_EQ(counting.getAllocBytes(), 0u);

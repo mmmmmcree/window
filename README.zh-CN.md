@@ -79,7 +79,7 @@ int main()
             if (std::holds_alternative<lcf::win::CloseRequestedEvent>(ev.getPayload())) { running = false; }
         }
         if (running and display.canWait()) {
-            (void)display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));
+            display.waitUntil(lcf::win::Display::clock_t::now() + std::chrono::milliseconds(16));
         }
     }
 }

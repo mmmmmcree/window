@@ -27,9 +27,9 @@ enum class errc : int
     unexpected_exception,
 };
 
-[[nodiscard]] LCF_WINDOW_API const std::error_category & error_category() noexcept;
+LCF_WINDOW_API const std::error_category & error_category() noexcept;
 
-[[nodiscard]] inline std::error_code make_error_code(errc value) noexcept
+inline std::error_code make_error_code(errc value) noexcept
 { return {std::to_underlying(value), error_category()}; }
 
 } // namespace lcf::win

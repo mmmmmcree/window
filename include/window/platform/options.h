@@ -33,8 +33,8 @@ public:
     constexpr Self & setDpiAwareness(DpiAwareness policy) noexcept { m_dpi_awareness = policy; return *this; }
     constexpr Self & setHighResolutionTimer(bool enabled) noexcept { m_use_high_resolution_timer = enabled; return *this; }
 public:
-    [[nodiscard]] constexpr DpiAwareness getDpiAwareness() const noexcept { return m_dpi_awareness; }
-    [[nodiscard]] constexpr bool isUsingHighResolutionTimer() const noexcept { return m_use_high_resolution_timer; }
+    constexpr DpiAwareness getDpiAwareness() const noexcept { return m_dpi_awareness; }
+    constexpr bool isUsingHighResolutionTimer() const noexcept { return m_use_high_resolution_timer; }
 private:
     DpiAwareness m_dpi_awareness = DpiAwareness::ePerMonitorV2;
     bool m_use_high_resolution_timer = true;
@@ -73,7 +73,7 @@ public:
 public:
     constexpr Self & setActivationPolicy(ActivationPolicy policy) noexcept { m_activation_policy = policy; return *this; }
 public:
-    [[nodiscard]] constexpr ActivationPolicy getActivationPolicy() const noexcept { return m_activation_policy; }
+    constexpr ActivationPolicy getActivationPolicy() const noexcept { return m_activation_policy; }
 private:
     ActivationPolicy m_activation_policy = ActivationPolicy::eRegular;
 };
@@ -97,7 +97,7 @@ public:
 public:
     constexpr Self & setFullscreenStyle(FullscreenStyle style) noexcept { m_fullscreen_style = style; return *this; }
 public:
-    [[nodiscard]] constexpr FullscreenStyle getFullscreenStyle() const noexcept { return m_fullscreen_style; }
+    constexpr FullscreenStyle getFullscreenStyle() const noexcept { return m_fullscreen_style; }
 private:
     FullscreenStyle m_fullscreen_style = FullscreenStyle::eBorderless;
 };
@@ -125,7 +125,7 @@ public:
 public:
     constexpr Self & setBackendPreference(BackendPreference preference) noexcept { m_backend_preference = preference; return *this; }
 public:
-    [[nodiscard]] constexpr BackendPreference getBackendPreference() const noexcept { return m_backend_preference; }
+    constexpr BackendPreference getBackendPreference() const noexcept { return m_backend_preference; }
 private:
     BackendPreference m_backend_preference = BackendPreference::eAuto;
 };
@@ -143,7 +143,7 @@ public:
 public:
     constexpr Self & setAppId(std::string_view app_id) { m_app_id.assign(app_id); return *this; }
 public:
-    [[nodiscard]] constexpr std::string_view getAppId() const noexcept { return m_app_id; }
+    constexpr std::string_view getAppId() const noexcept { return m_app_id; }
 private:
     std::string m_app_id {};
 };

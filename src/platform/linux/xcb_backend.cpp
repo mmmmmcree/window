@@ -940,7 +940,7 @@ std::error_code window_create(
     if (d.m_atom_wm_protocols != k_xcb_none and d.m_atom_wm_delete_window != k_xcb_none) {
         d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, xwin, d.m_atom_wm_protocols, k_xcb_atom_atom, 32u, 1u, &d.m_atom_wm_delete_window);
     }
-    (void)window_set_title(display, win_storage, options.getTitle());
+    window_set_title(display, win_storage, options.getTitle());
     {
         const std::string_view app_id = options.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : options.getPlatformOptions().getAppId();
         const std::size_t n = std::min<std::size_t>(app_id.size(), 120u);
