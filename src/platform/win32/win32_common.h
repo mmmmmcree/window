@@ -2,6 +2,8 @@
 
 #include "platform/platform.h"
 
+#include <window/utils/UniqueHandle.h>
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -43,11 +45,44 @@ using CreateWaitableTimerExWFn = HANDLE(WINAPI *)(LPSECURITY_ATTRIBUTES, LPCWSTR
 
 struct Win32DisplayData;
 
+struct WindowHandleTraits
+{
+    static constexpr HWND invalid() noexcept { return nullptr; }
+    static void close(HWND hwnd) noexcept
+    {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        DestroyWindow(hwnd);
+    }
+};
+
+struct KernelHandleTraits
+{
+    static constexpr HANDLE invalid() noexcept { return nullptr; }
+    static void close(HANDLE handle) noexcept { CloseHandle(handle); }
+};
+
+struct ModuleHandleTraits
+{
+    static constexpr HMODULE invalid() noexcept { return nullptr; }
+    static void close(HMODULE module) noexcept { FreeLibrary(module); }
+};
+
+struct ScreenDcTraits
+{
+    static constexpr HDC invalid() noexcept { return nullptr; }
+    static void close(HDC hdc) noexcept { ReleaseDC(nullptr, hdc); }
+};
+
+using UniqueHwnd = UniqueHandle<HWND, WindowHandleTraits>;
+using UniqueKernelHandle = UniqueHandle<HANDLE, KernelHandleTraits>;
+using UniqueHmodule = UniqueHandle<HMODULE, ModuleHandleTraits>;
+using UniqueScreenDc = UniqueHandle<HDC, ScreenDcTraits>;
+
 struct Win32WindowData
 {
     Win32DisplayData * m_display_p = nullptr;
     DisplayHost m_host {};
-    HWND m_hwnd = nullptr;
+    UniqueHwnd m_hwnd {};
     WindowId m_id = WindowId::eInvalid;
     std::uint32_t m_slot_index = 0;
     WindowStateSnapshot m_state {};
@@ -81,10 +116,10 @@ struct Win32DisplayData
 {
     DisplayHost m_host {};
     HINSTANCE m_hinstance = nullptr;
-    HMODULE m_shcore_dll = nullptr;
+    UniqueHmodule m_shcore_dll {};
     ATOM m_class_atom = 0;
     std::atomic<HWND> m_wake_hwnd {nullptr};
-    HANDLE m_waitable_timer = nullptr;
+    UniqueKernelHandle m_waitable_timer {};
     DWORD m_owner_tid = 0;
     std::array<wchar_t, 48> m_class_name {};
     GetDpiForWindowFn m_get_dpi_for_window = nullptr;
@@ -123,10 +158,8 @@ inline UINT query_monitor_dpi(const Win32DisplayData & display, HMONITOR monitor
         UINT dpi_x = 96, dpi_y = 96;
         if (SUCCEEDED(display.m_get_dpi_for_monitor(monitor, 0, &dpi_x, &dpi_y)) and dpi_x > 0) { return dpi_x; }
     }
-    if (HDC hdc = GetDC(nullptr)) {
-        const int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
-        ReleaseDC(nullptr, hdc);
-        if (dpi > 0) { return static_cast<UINT>(dpi); }
+    if (UniqueScreenDc hdc {GetDC(nullptr)}; hdc) {
+        if (const int dpi = GetDeviceCaps(hdc.get(), LOGPIXELSX); dpi > 0) { return static_cast<UINT>(dpi); }
     }
     return 96u;
 }
@@ -245,9 +278,10 @@ inline void emit_event(Win32WindowData & win, EventPayload payload) noexcept
 
 inline void refresh_client_geometry(Win32WindowData & win) noexcept
 {
-    if (not win.m_hwnd) { return; }
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return; }
     RECT client {};
-    if (GetClientRect(win.m_hwnd, &client)) {
+    if (GetClientRect(hwnd, &client)) {
         const auto pw = static_cast<std::uint32_t>(std::max<LONG>(0, client.right - client.left));
         const auto ph = static_cast<std::uint32_t>(std::max<LONG>(0, client.bottom - client.top));
         const float scale = win.m_state.m_scale.m_x > 0.0f ? win.m_state.m_scale.m_x : 1.0f;
@@ -255,7 +289,7 @@ inline void refresh_client_geometry(Win32WindowData & win) noexcept
         win.m_state.m_logical_size = {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
     }
     POINT origin {0, 0};
-    if (ClientToScreen(win.m_hwnd, &origin)) {
+    if (ClientToScreen(hwnd, &origin)) {
         win.m_state.m_position = {static_cast<std::int32_t>(origin.x), static_cast<std::int32_t>(origin.y)};
     }
 }

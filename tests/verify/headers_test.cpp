@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <memory_resource>
 #include <ranges>
 #include <string>
@@ -29,6 +30,8 @@
 
 #if !LCF_TEST_USE_MODULES
     #include <window/error.h>
+    #include <window/utils/SharedHandle.h>
+    #include <window/utils/UniqueHandle.h>
     #include <window/utils/storage.h>
 #endif
 
@@ -97,6 +100,68 @@ struct CountingLiveResizeObserver
     std::atomic<std::uint32_t> m_last_height {0};
 };
 
+struct IntrusiveNode
+{
+    void addRef() noexcept { m_ref_count.fetch_add(1u, std::memory_order_relaxed); ++m_add_ref_calls; }
+    void release() noexcept
+    {
+        ++m_release_calls;
+        if (m_ref_count.fetch_sub(1u, std::memory_order_acq_rel) == 1u) {
+            if (m_destroyed_p) { *m_destroyed_p = true; }
+        }
+    }
+
+    std::atomic<std::uint32_t> m_ref_count {1u};
+    int m_value = 0;
+    int m_add_ref_calls = 0;
+    int m_release_calls = 0;
+    bool * m_destroyed_p = nullptr;
+};
+
+struct IncompleteNode;
+
+struct IncompleteNodeCounters
+{
+    int m_add_refs = 0;
+    int m_releases = 0;
+};
+
+IncompleteNodeCounters g_incomplete_counters {};
+
+} // namespace
+
+namespace lcf::win {
+
+template <>
+struct SharedHandleTraits<IncompleteNode>
+{
+    static void addRef(IncompleteNode *) noexcept { ++g_incomplete_counters.m_add_refs; }
+    static void release(IncompleteNode *) noexcept { ++g_incomplete_counters.m_releases; }
+};
+
+} // namespace lcf::win
+
+namespace {
+
+struct FakeFdTraits
+{
+    static constexpr int invalid() noexcept { return -1; }
+    static constexpr bool isValid(int fd) noexcept { return fd >= 0; }
+    static void close(int fd) noexcept { s_last_closed = fd; ++s_close_count; }
+
+    static inline int s_last_closed = -1;
+    static inline int s_close_count = 0;
+};
+
+struct FakePtrTraits
+{
+    static constexpr int * invalid() noexcept { return nullptr; }
+    static void close(int * ptr) noexcept { s_last_closed = ptr; ++s_close_count; }
+
+    static inline int * s_last_closed = nullptr;
+    static inline int s_close_count = 0;
+};
+
 } // namespace
 
 TEST(PublicApi, ConceptsStorageEventsAndOptions)
@@ -133,6 +198,12 @@ TEST(PublicApi, ConceptsStorageEventsAndOptions)
     static_assert(sizeof(lwin::Event) == 40u);
     static_assert(sizeof(lwin::TimedEvent) == 48u);
     static_assert(sizeof(lwin::Event) < sizeof(lwin::TimedEvent));
+    static_assert(sizeof(lwin::Display) == sizeof(void *));
+    static_assert(sizeof(lwin::TimedDisplay) == sizeof(void *));
+    static_assert(sizeof(lwin::SharedHandle<IntrusiveNode>) == sizeof(void *));
+    static_assert(sizeof(lwin::SharedHandle<IncompleteNode>) == sizeof(void *));
+    static_assert(sizeof(lwin::UniqueHandle<int, FakeFdTraits>) == sizeof(int));
+    static_assert(sizeof(lwin::UniqueHandle<int *, FakePtrTraits>) == sizeof(int *));
     static_assert(std::is_enum_v<lwin::WindowId>);
     static_assert(not lwin::is_valid(lwin::WindowId::eInvalid));
     static_assert(stdr::input_range<lwin::EventDrainView<>>);
@@ -196,6 +267,7 @@ TEST(PublicApi, ConceptsStorageEventsAndOptions)
 #if defined(_WIN32)
     static_assert(std::is_aggregate_v<lwin::platform::WindowHandle>);
     static_assert(sizeof(lwin::platform::WindowHandle) == 16u);
+    static_assert(sizeof(lwin::Window) == 32u);
     static_assert(lwin::platform::DisplayOptions {}.getDpiAwareness() == lwin::platform::DisplayOptions::DpiAwareness::ePerMonitorV2);
     static_assert(lwin::platform::DisplayOptions {}.isUsingHighResolutionTimer());
     static_assert(not lwin::DisplayOptions {}.setPlatformOptions(
@@ -205,6 +277,7 @@ TEST(PublicApi, ConceptsStorageEventsAndOptions)
     static_assert(std::is_aggregate_v<lwin::platform::XcbWindowHandle>);
     static_assert(std::is_aggregate_v<lwin::platform::WaylandWindowHandle>);
     static_assert(sizeof(lwin::platform::WindowHandle) == 24u);
+    static_assert(sizeof(lwin::Window) == 40u);
     static_assert(lwin::platform::DisplayOptions {}.getBackendPreference() == lwin::platform::DisplayOptions::BackendPreference::eAuto);
     static_assert(lwin::DisplayOptions {}.setPlatformOptions(
         lwin::platform::DisplayOptions {}.setBackendPreference(lwin::platform::DisplayOptions::BackendPreference::eXcbOnly))
@@ -212,9 +285,134 @@ TEST(PublicApi, ConceptsStorageEventsAndOptions)
 #elif defined(__APPLE__)
     static_assert(std::is_aggregate_v<lwin::platform::WindowHandle>);
     static_assert(sizeof(lwin::platform::WindowHandle) == 24u);
+    static_assert(sizeof(lwin::Window) == 40u);
     static_assert(lwin::platform::DisplayOptions {}.getActivationPolicy() == lwin::platform::DisplayOptions::ActivationPolicy::eRegular);
     static_assert(lwin::platform::WindowOptions {}.getFullscreenStyle() == lwin::platform::WindowOptions::FullscreenStyle::eBorderless);
 #endif
+}
+
+TEST(SmartHandles, SharedHandleValueSemanticsAndIncompleteTraits)
+{
+    bool destroyed = false;
+    IntrusiveNode node {.m_value = 42, .m_destroyed_p = &destroyed};
+    {
+        auto h1 = lwin::SharedHandle<IntrusiveNode>::adopt(&node);
+        EXPECT_TRUE(static_cast<bool>(h1));
+        EXPECT_NE(h1, nullptr);
+        EXPECT_EQ(h1.get(), &node);
+        EXPECT_EQ((*h1).m_value, 42);
+        EXPECT_EQ(h1->m_value, 42);
+        EXPECT_EQ(node.m_add_ref_calls, 0);
+        EXPECT_EQ(node.m_release_calls, 0);
+
+        // Copy increments ref count; moving performs zero atomic/refcount ops.
+        auto h2 = h1;
+        EXPECT_EQ(h1, h2);
+        EXPECT_EQ(node.m_ref_count.load(), 2u);
+        EXPECT_EQ(node.m_add_ref_calls, 1);
+
+        auto h3 = std::move(h2);
+        EXPECT_FALSE(static_cast<bool>(h2));
+        EXPECT_EQ(h2, nullptr);
+        EXPECT_EQ(h3, h1);
+        EXPECT_EQ(node.m_add_ref_calls, 1);
+        EXPECT_EQ(node.m_release_calls, 0);
+
+        // Copy-assigning same target skips redundant addRef/release.
+        h1 = h3;
+        EXPECT_EQ(node.m_add_ref_calls, 1);
+        EXPECT_EQ(node.m_release_calls, 0);
+
+        // Move-assign into empty handle performs zero atomics.
+        lwin::SharedHandle<IntrusiveNode> h4 {};
+        h4 = std::move(h3);
+        EXPECT_EQ(node.m_add_ref_calls, 1);
+        EXPECT_EQ(node.m_release_calls, 0);
+
+        // Retain increments ref count on non-null raw pointer.
+        auto h5 = lwin::SharedHandle<IntrusiveNode>::retain(&node);
+        EXPECT_EQ(node.m_ref_count.load(), 3u);
+        EXPECT_EQ(node.m_add_ref_calls, 2);
+
+        // Detach relinquishes without releasing; adopt re-claims cleanly.
+        IntrusiveNode * raw = h5.detach();
+        EXPECT_EQ(raw, &node);
+        EXPECT_FALSE(static_cast<bool>(h5));
+        EXPECT_EQ(node.m_release_calls, 0);
+        h5.reset(raw);
+        h5 = nullptr;
+        EXPECT_EQ(node.m_ref_count.load(), 2u);
+        EXPECT_EQ(node.m_release_calls, 1);
+        EXPECT_FALSE(destroyed);
+
+        h4.reset();
+        EXPECT_EQ(node.m_ref_count.load(), 1u);
+        EXPECT_FALSE(destroyed);
+    }
+    EXPECT_TRUE(destroyed);
+    EXPECT_EQ(node.m_ref_count.load(), 0u);
+
+    // Incomplete type specialization works without full definition.
+    g_incomplete_counters = {};
+    auto * fake_ptr = reinterpret_cast<IncompleteNode *>(static_cast<std::uintptr_t>(0x1000u));
+    {
+        auto inc1 = lwin::SharedHandle<IncompleteNode>::adopt(fake_ptr);
+        auto inc2 = inc1;
+        auto inc3 = std::move(inc2);
+        EXPECT_EQ(g_incomplete_counters.m_add_refs, 1);
+        EXPECT_EQ(g_incomplete_counters.m_releases, 0);
+        EXPECT_EQ(inc3.get(), fake_ptr);
+    }
+    EXPECT_EQ(g_incomplete_counters.m_releases, 2);
+}
+
+TEST(SmartHandles, UniqueHandleCustomSentinelAndPointerSemantics)
+{
+    FakeFdTraits::s_last_closed = -1;
+    FakeFdTraits::s_close_count = 0;
+    {
+        lwin::UniqueHandle<int, FakeFdTraits> empty {};
+        EXPECT_FALSE(static_cast<bool>(empty));
+        EXPECT_EQ(empty.get(), -1);
+
+        lwin::UniqueHandle<int, FakeFdTraits> fd {7};
+        EXPECT_TRUE(static_cast<bool>(fd));
+        EXPECT_EQ(fd.get(), 7);
+
+        // Self-reset with current handle is a safe no-op.
+        fd.reset(fd.get());
+        EXPECT_EQ(FakeFdTraits::s_close_count, 0);
+
+        auto moved = std::move(fd);
+        EXPECT_FALSE(static_cast<bool>(fd));
+        EXPECT_TRUE(static_cast<bool>(moved));
+        EXPECT_EQ(moved.get(), 7);
+
+        moved.reset(9);
+        EXPECT_EQ(FakeFdTraits::s_close_count, 1);
+        EXPECT_EQ(FakeFdTraits::s_last_closed, 7);
+
+        const int detached = moved.release();
+        EXPECT_EQ(detached, 9);
+        EXPECT_FALSE(static_cast<bool>(moved));
+        moved.reset(11);
+    }
+    EXPECT_EQ(FakeFdTraits::s_close_count, 2);
+    EXPECT_EQ(FakeFdTraits::s_last_closed, 11);
+
+    FakePtrTraits::s_last_closed = nullptr;
+    FakePtrTraits::s_close_count = 0;
+    int value = 99;
+    {
+        lwin::UniqueHandle<int *, FakePtrTraits> ptr {&value};
+        EXPECT_TRUE(static_cast<bool>(ptr));
+        EXPECT_NE(ptr, nullptr);
+        EXPECT_EQ(*ptr, 99);
+        *ptr = 123;
+        EXPECT_EQ(value, 123);
+    }
+    EXPECT_EQ(FakePtrTraits::s_close_count, 1);
+    EXPECT_EQ(FakePtrTraits::s_last_closed, &value);
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -305,6 +503,40 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
         EXPECT_EQ(counting.getAllocCount(), 0u);
         EXPECT_EQ(counting.getAllocBytes(), 0u);
     }
+
+    // Exact aligned byte budget with zero slack (odd capacity tests inter-allocation alignment padding).
+    const auto verify_exact_budget = []<lwin::event_type_c EventT>(std::size_t max_win, std::size_t cap) {
+        using DisplayT = lwin::BasicDisplay<EventT>;
+        lwin::DisplayOptions opts;
+        opts.setMaxWindows(max_win).setEventQueueCapacity(cap);
+        const auto exact_req = lwin::storage_requirements_of<DisplayT>(opts);
+        ASSERT_GT(exact_req.getSizeBytes(), 0u);
+        ASSERT_GT(exact_req.getAlignment(), 0u);
+
+        std::vector<std::byte> raw(exact_req.getSizeBytes() + exact_req.getAlignment());
+        void * aligned_p = raw.data();
+        std::size_t space = raw.size();
+        ASSERT_NE(std::align(exact_req.getAlignment(), exact_req.getSizeBytes(), aligned_p, space), nullptr);
+
+        {
+            std::pmr::monotonic_buffer_resource exact_pool {aligned_p, exact_req.getSizeBytes(), std::pmr::null_memory_resource()};
+            auto ok_opts = opts;
+            ok_opts.setMemoryResource(exact_pool);
+            auto ok_disp = lwin::make_display<EventT>(ok_opts);
+            ASSERT_TRUE(ok_disp.has_value()) << ok_disp.error().message();
+        }
+        {
+            std::pmr::monotonic_buffer_resource short_pool {aligned_p, exact_req.getSizeBytes() - 1u, std::pmr::null_memory_resource()};
+            auto oom_opts = opts;
+            oom_opts.setMemoryResource(short_pool);
+            auto oom_disp = lwin::make_display<EventT>(oom_opts);
+            ASSERT_FALSE(oom_disp.has_value());
+            EXPECT_EQ(oom_disp.error(), lwin::errc::out_of_memory);
+        }
+    };
+    verify_exact_budget.template operator()<lwin::Event>(1u, 1u);
+    verify_exact_budget.template operator()<lwin::Event>(3u, 7u);
+    verify_exact_budget.template operator()<lwin::TimedEvent>(3u, 7u);
 }
 
 TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
@@ -724,11 +956,17 @@ TEST(Win32, DisableCoalescingLongUtf8TitleAndWindowOutlivingDisplay)
     EXPECT_NE(IsWindowVisible(static_cast<HWND>(fs_exp->getNativeHandle().getHwnd())), FALSE);
     EXPECT_FALSE(static_cast<bool>(fs_exp->destroy()));
 
-    // Destroy Display while Window handle is still alive: Window must safely invalidate.
+    // Destroy Display while multiple Window handles are still alive: Windows must safely invalidate and keep DisplayImpl alive until last release.
+    auto win2_exp = disp.createWindow(lwin::WindowOptions {}.setLogicalSize({200u, 120u}).addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(win2_exp.has_value());
+    auto win2 = std::move(*win2_exp);
     disp = lwin::Display {};
     EXPECT_FALSE(static_cast<bool>(win));
+    EXPECT_FALSE(static_cast<bool>(win2));
     EXPECT_FALSE(win.getNativeHandle().isValid());
+    EXPECT_FALSE(win2.getNativeHandle().isValid());
     EXPECT_FALSE(static_cast<bool>(win.destroy()));
+    EXPECT_FALSE(static_cast<bool>(win2.destroy()));
 }
 
 #elif defined(__linux__)

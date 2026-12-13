@@ -4,6 +4,7 @@
 #include "platform/linux/xcb_abi.h"
 
 #include <window/error.h>
+#include <window/utils/UniqueHandle.h>
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,7 @@
 #include <optional>
 #include <ranges>
 #include <string_view>
+#include <utility>
 
 #include <cerrno>
 #include <poll.h>
@@ -34,9 +36,15 @@ using linux_detail::scale_pixel_to_logical;
 
 namespace {
 
-struct FreeDeleter { void operator()(void * p) const noexcept { std::free(p); } };
 template <typename T>
-using XcbPtr = std::unique_ptr<T, FreeDeleter>;
+struct FreeHandleTraits
+{
+    static constexpr T * invalid() noexcept { return nullptr; }
+    static void close(T * ptr) noexcept { std::free(ptr); }
+};
+
+template <typename T>
+using XcbPtr = UniqueHandle<T *, FreeHandleTraits<T>>;
 
 struct MotifWmHints
 {
@@ -55,7 +63,7 @@ struct XcbDisplayData
     DisplayHost m_host {};
     WakeEventFd m_wake_event_fd {};
     xcb_cursor_t m_blank_cursor = 0u;
-    xcb_generic_event_t * m_peeked_event = nullptr;
+    XcbPtr<xcb_generic_event_t> m_peeked_event {};
     float m_dpi_scale = 1.0f;
 
     xcb_atom_t m_atom_utf8_string = k_xcb_none;
@@ -422,14 +430,10 @@ void sync_net_wm_state(XcbDisplayData & d, XcbWindowData & win) noexcept
     }
 }
 
-xcb_generic_event_t * pop_next_xcb_event(XcbDisplayData & d) noexcept
+XcbPtr<xcb_generic_event_t> pop_next_xcb_event(XcbDisplayData & d) noexcept
 {
-    if (d.m_peeked_event) {
-        auto * ev = d.m_peeked_event;
-        d.m_peeked_event = nullptr;
-        return ev;
-    }
-    return d.m_api_p->poll_for_event(d.m_connection);
+    if (d.m_peeked_event) { return std::move(d.m_peeked_event); }
+    return XcbPtr<xcb_generic_event_t> {d.m_api_p->poll_for_event(d.m_connection)};
 }
 
 void handle_xinput_raw_motion(XcbDisplayData & d, const xcb_input_raw_motion_event_t & raw) noexcept
@@ -480,11 +484,10 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
             const auto & kr = *reinterpret_cast<const xcb_key_release_event_t *>(ev.get());
             auto * win = find_window_by_xid(d, kr.event);
             // X11 signals auto-repeat via KeyRelease + immediate KeyPress sharing identical detail and timestamp.
-            if (auto * next_ev = d.m_api_p->poll_for_queued_event(d.m_connection)) {
+            if (XcbPtr<xcb_generic_event_t> next_ev {d.m_api_p->poll_for_queued_event(d.m_connection)}) {
                 const std::uint8_t next_type = next_ev->response_type & 0x7Fu;
-                const auto & next_kp = *reinterpret_cast<const xcb_key_press_event_t *>(next_ev);
+                const auto & next_kp = *reinterpret_cast<const xcb_key_press_event_t *>(next_ev.get());
                 if (next_type == k_xcb_key_press and next_kp.detail == kr.detail and next_kp.time == kr.time and next_kp.event == kr.event) {
-                    std::free(next_ev);
                     if (win) {
                         const std::uint32_t sc = kr.detail >= 8u ? static_cast<std::uint32_t>(kr.detail - 8u) : 0u;
                         const KeyCode code = evdev_to_key_code(sc);
@@ -494,7 +497,7 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
                     }
                     break;
                 }
-                d.m_peeked_event = next_ev;
+                d.m_peeked_event = std::move(next_ev);
             }
             if (win) {
                 const std::uint32_t sc = kr.detail >= 8u ? static_cast<std::uint32_t>(kr.detail - 8u) : 0u;
@@ -771,10 +774,7 @@ std::error_code display_init(LinuxDisplayStorage & storage, DisplayHost host) no
 void display_shutdown(LinuxDisplayStorage & storage, DisplayHost) noexcept
 {
     auto & d = as_disp(storage);
-    if (d.m_peeked_event) {
-        std::free(d.m_peeked_event);
-        d.m_peeked_event = nullptr;
-    }
+    d.m_peeked_event.reset();
     if (d.m_connection) {
         if (d.m_blank_cursor != k_xcb_none) { d.m_api_p->free_cursor(d.m_connection, d.m_blank_cursor); }
         d.m_api_p->disconnect(d.m_connection);
@@ -823,7 +823,7 @@ std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStora
     }
     d.m_api_p->flush(d.m_connection);
     std::size_t processed = 0u;
-    while (XcbPtr<xcb_generic_event_t> ev {pop_next_xcb_event(d)}) {
+    while (auto ev = pop_next_xcb_event(d)) {
         dispatch_xcb_event(d, std::move(ev));
         ++processed;
     }
@@ -838,7 +838,7 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std:
     if (host.takeWakePending()) { d.m_wake_event_fd.drain(); return {}; }
     if (d.m_peeked_event) { return {}; }
     if (auto * queued = d.m_api_p->poll_for_queued_event(d.m_connection)) {
-        d.m_peeked_event = queued;
+        d.m_peeked_event.reset(queued);
         return {};
     }
     d.m_api_p->flush(d.m_connection);
@@ -864,7 +864,7 @@ bool has_pending_os_events(const LinuxDisplayStorage & storage) noexcept
 {
     const auto & d = as_disp(storage);
     if (not d.m_connection) { return false; }
-    if (d.m_peeked_event != nullptr) { return true; }
+    if (d.m_peeked_event) { return true; }
     pollfd pfd {.fd = d.m_api_p->get_file_descriptor(d.m_connection), .events = POLLIN, .revents = 0};
     return ::poll(&pfd, 1u, 0) > 0;
 }

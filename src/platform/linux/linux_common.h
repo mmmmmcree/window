@@ -28,12 +28,12 @@ namespace lcf::win::details::platform::linux_detail {
 
 using clock_t = std::chrono::steady_clock;
 
-inline constexpr std::size_t k_linux_backend_storage_bytes = k_platform_display_storage_bytes - 16u;
+inline constexpr std::size_t k_linux_backend_storage_bytes = k_platform_display_storage_bytes - alignof(std::max_align_t);
 
-struct alignas(16) LinuxDisplayStorage
+struct alignas(std::max_align_t) LinuxDisplayStorage
 {
     BackendKind m_backend_kind = BackendKind::eUnknown;
-    alignas(16) std::byte m_backend_storage[k_linux_backend_storage_bytes] {};
+    alignas(std::max_align_t) std::byte m_backend_storage[k_linux_backend_storage_bytes] {};
 };
 
 static_assert(sizeof(LinuxDisplayStorage) <= sizeof(PlatformDisplayStorage));

@@ -28,7 +28,7 @@ bool get_client_screen_rect(HWND hwnd, RECT & out_rect) noexcept
 void recenter_cursor_in_client(Win32WindowData & win) noexcept
 {
     RECT screen_rc {};
-    if (not get_client_screen_rect(win.m_hwnd, screen_rc)) { return; }
+    if (not get_client_screen_rect(win.m_hwnd.get(), screen_rc)) { return; }
     SetCursorPos((screen_rc.left + screen_rc.right) / 2, (screen_rc.top + screen_rc.bottom) / 2);
 }
 
@@ -39,7 +39,7 @@ void set_raw_mouse_enabled(Win32WindowData & win, bool enable) noexcept
         .usUsagePage = k_hid_usage_page_generic,
         .usUsage = k_hid_usage_generic_mouse,
         .dwFlags = enable ? 0u : static_cast<DWORD>(RIDEV_REMOVE),
-        .hwndTarget = enable ? win.m_hwnd : nullptr,
+        .hwndTarget = enable ? win.m_hwnd.get() : nullptr,
     };
     if (RegisterRawInputDevices(&rid, 1u, sizeof(rid)) != FALSE) {
         win.m_raw_input_active = enable;
@@ -49,7 +49,8 @@ void set_raw_mouse_enabled(Win32WindowData & win, bool enable) noexcept
 
 void sync_cursor_capture(Win32WindowData & win) noexcept
 {
-    if (not win.m_hwnd) { return; }
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return; }
     const bool allow_lock = win.m_state.m_focused and win.m_state.m_visible
         and not win.m_state.m_minimized and not win.m_in_size_move and not win.m_in_menu_loop;
     const bool want_clip = allow_lock
@@ -58,7 +59,7 @@ void sync_cursor_capture(Win32WindowData & win) noexcept
 
     if (want_clip) {
         RECT screen_rc {};
-        if (get_client_screen_rect(win.m_hwnd, screen_rc) and ClipCursor(&screen_rc) != FALSE) { win.m_clip_active = true; }
+        if (get_client_screen_rect(hwnd, screen_rc) and ClipCursor(&screen_rc) != FALSE) { win.m_clip_active = true; }
     } else if (win.m_clip_active) {
         ClipCursor(nullptr);
         win.m_clip_active = false;
@@ -74,7 +75,7 @@ void sync_cursor_capture(Win32WindowData & win) noexcept
 
     POINT cursor_pos {};
     RECT screen_rc {};
-    if (GetCursorPos(&cursor_pos) and get_client_screen_rect(win.m_hwnd, screen_rc) and PtInRect(&screen_rc, cursor_pos)) {
+    if (GetCursorPos(&cursor_pos) and get_client_screen_rect(hwnd, screen_rc) and PtInRect(&screen_rc, cursor_pos)) {
         const bool hide = allow_lock and (win.m_state.m_cursor_mode == CursorMode::eHidden or win.m_state.m_cursor_mode == CursorMode::eLocked);
         SetCursor(hide ? nullptr : LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
     }
@@ -82,6 +83,7 @@ void sync_cursor_capture(Win32WindowData & win) noexcept
 
 void handle_mouse_button(Win32WindowData & win, MouseButton button, bool pressed, LPARAM lparam) noexcept
 {
+    const HWND hwnd = win.m_hwnd.get();
     const float x = static_cast<float>(GET_X_LPARAM(lparam));
     const float y = static_cast<float>(GET_Y_LPARAM(lparam));
     win.m_last_mouse_x = x;
@@ -92,10 +94,10 @@ void handle_mouse_button(Win32WindowData & win, MouseButton button, bool pressed
     const MouseButtonFlags prev = win.m_mouse_buttons;
     if (pressed) {
         win.m_mouse_buttons |= bit;
-        if (prev == MouseButtonFlags::eNone and win.m_state.m_cursor_mode != CursorMode::eLocked) { SetCapture(win.m_hwnd); }
+        if (prev == MouseButtonFlags::eNone and win.m_state.m_cursor_mode != CursorMode::eLocked) { SetCapture(hwnd); }
     } else {
         win.m_mouse_buttons &= ~bit;
-        if (win.m_mouse_buttons == MouseButtonFlags::eNone and GetCapture() == win.m_hwnd) { ReleaseCapture(); }
+        if (win.m_mouse_buttons == MouseButtonFlags::eNone and GetCapture() == hwnd) { ReleaseCapture(); }
     }
     const KeyModFlags mods = query_key_mods();
     if (pressed) {
@@ -460,9 +462,9 @@ std::error_code window_create(
 
     std::array<wchar_t, 512> title_buf {};
     utf8_to_utf16(options.getTitle(), title_buf.data(), title_buf.size());
-    HWND hwnd = CreateWindowExW(ex_style, disp.m_class_name.data(), title_buf.data(), style, pos_x, pos_y, outer_w, outer_h, nullptr, nullptr, disp.m_hinstance, win);
-    if (not hwnd) { std::destroy_at(win); return make_error_code(errc::window_creation_failed); }
-    win->m_hwnd = hwnd;
+    win->m_hwnd.reset(CreateWindowExW(ex_style, disp.m_class_name.data(), title_buf.data(), style, pos_x, pos_y, outer_w, outer_h, nullptr, nullptr, disp.m_hinstance, win));
+    if (not win->m_hwnd) { std::destroy_at(win); return make_error_code(errc::window_creation_failed); }
+    const HWND hwnd = win->m_hwnd.get();
 
     const float actual_scale = static_cast<float>(query_window_dpi(disp, hwnd)) / 96.0f;
     win->m_state.m_scale = {actual_scale, actual_scale};
@@ -493,20 +495,16 @@ void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storag
     win.m_suppress_events = true;
     if (win.m_clip_active) { ClipCursor(nullptr); win.m_clip_active = false; }
     if (win.m_raw_input_active) { set_raw_mouse_enabled(win, false); }
-    if (win.m_hwnd) {
-        HWND hwnd = win.m_hwnd;
-        win.m_hwnd = nullptr;
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-        DestroyWindow(hwnd);
-    }
+    win.m_hwnd.reset();
     std::destroy_at(&win);
 }
 
 std::error_code window_show(PlatformDisplayStorage &, PlatformWindowStorage & win_storage) noexcept
 {
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
-    ShowWindow(win.m_hwnd, SW_SHOW);
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
+    ShowWindow(hwnd, SW_SHOW);
     win.m_state.m_visible = true;
     publish_state(win);
     sync_cursor_capture(win);
@@ -516,8 +514,9 @@ std::error_code window_show(PlatformDisplayStorage &, PlatformWindowStorage & wi
 std::error_code window_hide(PlatformDisplayStorage &, PlatformWindowStorage & win_storage) noexcept
 {
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
-    ShowWindow(win.m_hwnd, SW_HIDE);
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
+    ShowWindow(hwnd, SW_HIDE);
     win.m_state.m_visible = false;
     win.m_state.m_focused = false;
     publish_state(win);
@@ -528,20 +527,22 @@ std::error_code window_hide(PlatformDisplayStorage &, PlatformWindowStorage & wi
 std::error_code window_focus(PlatformDisplayStorage &, PlatformWindowStorage & win_storage) noexcept
 {
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
-    BringWindowToTop(win.m_hwnd);
-    SetForegroundWindow(win.m_hwnd);
-    SetFocus(win.m_hwnd);
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
+    BringWindowToTop(hwnd);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
     return {};
 }
 
 std::error_code window_set_title(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, std::string_view utf8_title) noexcept
 {
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
     std::array<wchar_t, 512> title_buf {};
     utf8_to_utf16(utf8_title, title_buf.data(), title_buf.size());
-    SetWindowTextW(win.m_hwnd, title_buf.data());
+    SetWindowTextW(hwnd, title_buf.data());
     return {};
 }
 
@@ -549,12 +550,13 @@ std::error_code window_set_logical_size(PlatformDisplayStorage & display_storage
 {
     auto & disp = display_of(display_storage);
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
-    const UINT dpi = query_window_dpi(disp, win.m_hwnd);
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
+    const UINT dpi = query_window_dpi(disp, hwnd);
     const float scale = static_cast<float>(dpi) / 96.0f;
     RECT rect {0, 0, static_cast<LONG>(scale_logical_to_pixel(size.m_width, scale)), static_cast<LONG>(scale_logical_to_pixel(size.m_height, scale))};
-    adjust_rect_for_dpi(disp, rect, static_cast<DWORD>(GetWindowLongPtrW(win.m_hwnd, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(win.m_hwnd, GWL_EXSTYLE)), dpi);
-    SetWindowPos(win.m_hwnd, nullptr, 0, 0, static_cast<int>(rect.right - rect.left), static_cast<int>(rect.bottom - rect.top), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    adjust_rect_for_dpi(disp, rect, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)), dpi);
+    SetWindowPos(hwnd, nullptr, 0, 0, static_cast<int>(rect.right - rect.left), static_cast<int>(rect.bottom - rect.top), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     return {};
 }
 
@@ -562,43 +564,45 @@ std::error_code window_set_position(PlatformDisplayStorage & display_storage, Pl
 {
     auto & disp = display_of(display_storage);
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
-    const UINT dpi = query_window_dpi(disp, win.m_hwnd);
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
+    const UINT dpi = query_window_dpi(disp, hwnd);
     RECT rect {0, 0, 0, 0};
-    adjust_rect_for_dpi(disp, rect, static_cast<DWORD>(GetWindowLongPtrW(win.m_hwnd, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(win.m_hwnd, GWL_EXSTYLE)), dpi);
-    SetWindowPos(win.m_hwnd, nullptr, static_cast<int>(position.m_x) + static_cast<int>(rect.left), static_cast<int>(position.m_y) + static_cast<int>(rect.top), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    adjust_rect_for_dpi(disp, rect, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)), dpi);
+    SetWindowPos(hwnd, nullptr, static_cast<int>(position.m_x) + static_cast<int>(rect.left), static_cast<int>(position.m_y) + static_cast<int>(rect.top), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     return {};
 }
 
 std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
 {
     auto & win = window_of(win_storage);
-    if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
+    const HWND hwnd = win.m_hwnd.get();
+    if (not hwnd) { return make_error_code(errc::window_not_created); }
     const bool want_fullscreen = (mode == WindowMode::eBorderlessFullscreen);
     if (want_fullscreen == win.m_state.m_fullscreen) { return {}; }
     if (want_fullscreen) {
-        win.m_saved_style = static_cast<DWORD>(GetWindowLongPtrW(win.m_hwnd, GWL_STYLE));
-        win.m_saved_ex_style = static_cast<DWORD>(GetWindowLongPtrW(win.m_hwnd, GWL_EXSTYLE));
+        win.m_saved_style = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE));
+        win.m_saved_ex_style = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
         win.m_saved_placement.length = sizeof(WINDOWPLACEMENT);
-        win.m_has_saved_placement = GetWindowPlacement(win.m_hwnd, &win.m_saved_placement) != FALSE;
+        win.m_has_saved_placement = GetWindowPlacement(hwnd, &win.m_saved_placement) != FALSE;
         MONITORINFO mi {};
         mi.cbSize = sizeof(mi);
-        HMONITOR monitor = MonitorFromWindow(win.m_hwnd, MONITOR_DEFAULTTONEAREST);
+        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         if (not monitor or not GetMonitorInfoW(monitor, &mi)) { return make_error_code(errc::display_query_failed); }
-        SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>((win.m_saved_style & ~static_cast<DWORD>(WS_OVERLAPPEDWINDOW)) | WS_POPUP));
-        SetWindowPos(win.m_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, static_cast<LONG_PTR>((win.m_saved_style & ~static_cast<DWORD>(WS_OVERLAPPEDWINDOW)) | WS_POPUP));
+        SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         win.m_state.m_fullscreen = true;
     } else {
         const DWORD style = compute_windowed_style(win.m_resizable, win.m_borderless) | (win.m_state.m_visible ? WS_VISIBLE : 0u);
-        SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
-        SetWindowLongPtrW(win.m_hwnd, GWL_EXSTYLE, static_cast<LONG_PTR>(win.m_saved_ex_style));
+        SetWindowLongPtrW(hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, static_cast<LONG_PTR>(win.m_saved_ex_style));
         if (win.m_has_saved_placement) {
             WINDOWPLACEMENT restored = win.m_saved_placement;
             if (not win.m_state.m_visible) { restored.showCmd = SW_HIDE; }
             else if (restored.showCmd == SW_HIDE) { restored.showCmd = SW_SHOWNORMAL; }
-            SetWindowPlacement(win.m_hwnd, &restored);
+            SetWindowPlacement(hwnd, &restored);
         }
-        SetWindowPos(win.m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         win.m_state.m_fullscreen = false;
     }
     refresh_client_geometry(win);
@@ -612,9 +616,10 @@ namespace {
 void apply_windowed_style(Win32WindowData & win) noexcept
 {
     if (win.m_state.m_fullscreen) { return; }
+    const HWND hwnd = win.m_hwnd.get();
     const DWORD style = compute_windowed_style(win.m_resizable, win.m_borderless) | (win.m_state.m_visible ? WS_VISIBLE : 0u);
-    SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
-    SetWindowPos(win.m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 }
 
 } // namespace

@@ -86,18 +86,18 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     disp->m_host = host;
     disp->m_hinstance = GetModuleHandleW(nullptr);
     disp->m_owner_tid = GetCurrentThreadId();
-    disp->m_shcore_dll = LoadLibraryW(L"shcore.dll");
+    disp->m_shcore_dll.reset(LoadLibraryW(L"shcore.dll"));
     if (options.getDpiAwareness() == win::platform::DisplayOptions::DpiAwareness::ePerMonitorV2) {
-        enable_process_dpi_awareness(disp->m_shcore_dll);
+        enable_process_dpi_awareness(disp->m_shcore_dll.get());
     }
 
     const HMODULE user32 = GetModuleHandleW(L"user32.dll");
     disp->m_get_dpi_for_window = load_proc<GetDpiForWindowFn>(user32, "GetDpiForWindow");
     disp->m_adjust_window_rect_for_dpi = load_proc<AdjustWindowRectExForDpiFn>(user32, "AdjustWindowRectExForDpi");
-    disp->m_get_dpi_for_monitor = load_proc<GetDpiForMonitorFn>(disp->m_shcore_dll, "GetDpiForMonitor");
+    disp->m_get_dpi_for_monitor = load_proc<GetDpiForMonitorFn>(disp->m_shcore_dll.get(), "GetDpiForMonitor");
     if (options.isUsingHighResolutionTimer()) {
         if (const auto create_timer = load_proc<CreateWaitableTimerExWFn>(GetModuleHandleW(L"kernel32.dll"), "CreateWaitableTimerExW")) {
-            disp->m_waitable_timer = create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS);
+            disp->m_waitable_timer.reset(create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS));
         }
     }
 
@@ -139,8 +139,6 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost) noexcept
     auto & disp = display_of(storage);
     if (HWND wake_hwnd = disp.m_wake_hwnd.exchange(nullptr, std::memory_order_acq_rel)) { DestroyWindow(wake_hwnd); }
     if (disp.m_class_atom != 0) { UnregisterClassW(disp.m_class_name.data(), disp.m_hinstance); disp.m_class_atom = 0; }
-    if (disp.m_waitable_timer) { CloseHandle(disp.m_waitable_timer); disp.m_waitable_timer = nullptr; }
-    if (disp.m_shcore_dll) { FreeLibrary(disp.m_shcore_dll); disp.m_shcore_dll = nullptr; }
     disp.m_initialized = false;
     std::destroy_at(&disp);
 }
@@ -209,14 +207,14 @@ std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, s
     }
     const auto now = clock_t::now();
     if (*deadline <= now) { return {}; }
-    if (disp.m_waitable_timer) {
+    if (const HANDLE timer = disp.m_waitable_timer.get()) {
         const auto remaining_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(*deadline - now).count();
         LARGE_INTEGER due {};
         due.QuadPart = -std::max<LONGLONG>(1, (remaining_ns + 99) / 100);
-        if (SetWaitableTimer(disp.m_waitable_timer, &due, 0, nullptr, nullptr, FALSE) != FALSE) {
-            const std::array<HANDLE, 1> handles {disp.m_waitable_timer};
+        if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) != FALSE) {
+            const std::array<HANDLE, 1> handles {timer};
             MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()), handles.data(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-            CancelWaitableTimer(disp.m_waitable_timer);
+            CancelWaitableTimer(timer);
             host.clearWakePending();
             return {};
         }

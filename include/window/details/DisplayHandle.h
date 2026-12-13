@@ -7,12 +7,12 @@
 #include <window/declarations/structs.h>
 #include <window/export.h>
 #include <window/platform/WindowHandle.h>
+#include <window/utils/SharedHandle.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <memory>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -30,9 +30,16 @@ class WindowOptions;
 template <event_type_c EventT>
 class BasicDisplay;
 
-namespace details {
+namespace details { struct DisplayImpl; }
 
-struct DisplayImpl;
+template <>
+struct SharedHandleTraits<details::DisplayImpl>
+{
+    LCF_WINDOW_API static void addRef(details::DisplayImpl * impl_p) noexcept;
+    LCF_WINDOW_API static void release(details::DisplayImpl * impl_p) noexcept;
+};
+
+namespace details {
 
 struct CreatedWindow
 {
@@ -51,13 +58,13 @@ public:
     [[nodiscard]] LCF_WINDOW_API static std::expected<DisplayHandle, std::error_code> create(const DisplayOptions & options, std::type_identity<Event>) noexcept;
     [[nodiscard]] LCF_WINDOW_API static std::expected<DisplayHandle, std::error_code> create(const DisplayOptions & options, std::type_identity<TimedEvent>) noexcept;
 public:
-    LCF_WINDOW_API ~DisplayHandle() noexcept;
+    ~DisplayHandle() noexcept = default;
     DisplayHandle() noexcept = default;
     DisplayHandle(const DisplayHandle &) = delete;
-    LCF_WINDOW_API DisplayHandle(DisplayHandle && other) noexcept;
+    DisplayHandle(DisplayHandle &&) noexcept = default;
     DisplayHandle & operator=(const DisplayHandle &) = delete;
-    LCF_WINDOW_API DisplayHandle & operator=(DisplayHandle && other) noexcept;
-    explicit operator bool() const noexcept { return m_impl_sp != nullptr; }
+    DisplayHandle & operator=(DisplayHandle &&) noexcept = default;
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl_sh); }
 public:
     LCF_WINDOW_API void shutdown() noexcept;
     LCF_WINDOW_API BackendKind getBackendKind() const noexcept;
@@ -98,10 +105,10 @@ public:
     LCF_WINDOW_API std::error_code setWindowCursorMode(std::uint32_t slot_index, WindowId id, CursorMode mode) noexcept;
     LCF_WINDOW_API std::error_code destroyWindow(std::uint32_t slot_index, WindowId id) noexcept;
 private:
-    explicit DisplayHandle(std::shared_ptr<DisplayImpl> impl_sp) noexcept : m_impl_sp(std::move(impl_sp)) {}
-    LCF_WINDOW_API DisplayHandle share() const noexcept;
+    explicit DisplayHandle(SharedHandle<DisplayImpl> impl_sh) noexcept : m_impl_sh(std::move(impl_sh)) {}
+    DisplayHandle share() const noexcept { return DisplayHandle {m_impl_sh}; }
 private:
-    std::shared_ptr<DisplayImpl> m_impl_sp {};
+    SharedHandle<DisplayImpl> m_impl_sh {};
 };
 
 } // namespace details

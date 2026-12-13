@@ -2,6 +2,8 @@ module;
 
 #include <window/Display.h>
 #include <window/error.h>
+#include <window/utils/SharedHandle.h>
+#include <window/utils/UniqueHandle.h>
 #include <window/utils/storage.h>
 
 export module lcf.window;
@@ -65,11 +67,15 @@ using lcf::win::ContentScale;
 using lcf::win::DisplayInfo;
 using lcf::win::WindowStateSnapshot;
 
-// Concepts & type-erased non-owning refs
+// Concepts, smart handles & type-erased non-owning refs
 using lcf::win::event_type_c;
 using lcf::win::wakeable_c;
 using lcf::win::live_resize_observer_c;
 using lcf::win::event_source_c;
+using lcf::win::unique_handle_traits_c;
+using lcf::win::SharedHandleTraits;
+using lcf::win::SharedHandle;
+using lcf::win::UniqueHandle;
 using lcf::win::AnyWakeableRef;
 using lcf::win::AnyLiveResizeObserverRef;
 

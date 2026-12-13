@@ -25,8 +25,8 @@ namespace lcf::win::details::platform {
 inline constexpr std::size_t k_platform_display_storage_bytes = 2048;
 inline constexpr std::size_t k_platform_window_storage_bytes = 1024;
 
-struct alignas(16) PlatformDisplayStorage { std::byte m_bytes[k_platform_display_storage_bytes] {}; };
-struct alignas(16) PlatformWindowStorage { std::byte m_bytes[k_platform_window_storage_bytes] {}; };
+struct alignas(std::max_align_t) PlatformDisplayStorage { std::byte m_bytes[k_platform_display_storage_bytes] {}; };
+struct alignas(std::max_align_t) PlatformWindowStorage { std::byte m_bytes[k_platform_window_storage_bytes] {}; };
 
 // Non-virtual host facade composed by backends (no inheritance or vtable dispatch).
 class DisplayHost
