@@ -7,6 +7,7 @@
 #include <bit>
 #include <cstdint>
 #include <ranges>
+#include <utility>
 
 namespace lcf::win::details {
 
@@ -15,6 +16,7 @@ namespace stdv = std::views;
 // Atomic-word seqlock: keeps concurrent cross-thread reads strictly race-free under C++23 / TSan.
 class AtomicWindowState
 {
+    static_assert(sizeof(float) == sizeof(std::uint32_t));
     static constexpr std::size_t k_word_count = 6;
     static constexpr std::uint64_t pack_u32(std::uint32_t lo, std::uint32_t hi) noexcept
     { return static_cast<std::uint64_t>(lo) | (static_cast<std::uint64_t>(hi) << 32u); }
@@ -23,7 +25,7 @@ class AtomicWindowState
 
     static constexpr std::array<std::uint64_t, k_word_count> encode(const WindowStateSnapshot & state) noexcept
     {
-        std::uint64_t flags = static_cast<std::uint64_t>(state.m_cursor_mode);
+        std::uint64_t flags = static_cast<std::uint64_t>(std::to_underlying(state.m_cursor_mode));
         if (state.m_visible) { flags |= (1ull << 8u); }
         if (state.m_focused) { flags |= (1ull << 9u); }
         if (state.m_minimized) { flags |= (1ull << 10u); }
@@ -67,7 +69,8 @@ public:
     {
         const auto words = encode(state);
         const std::uint64_t seq = m_seq.load(std::memory_order_relaxed);
-        m_seq.store(seq + 1u, std::memory_order_release);
+        m_seq.store(seq + 1u, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
         for (auto && [dst, src] : stdv::zip(m_words, words)) { dst.store(src, std::memory_order_relaxed); }
         m_seq.store(seq + 2u, std::memory_order_release);
     }
@@ -80,7 +83,7 @@ public:
             if ((seq_before & 1u) != 0u) { continue; }
             for (auto && [dst, src] : stdv::zip(words, m_words)) { dst = src.load(std::memory_order_relaxed); }
             std::atomic_thread_fence(std::memory_order_acquire);
-            if (seq_before == m_seq.load(std::memory_order_acquire)) { return decode(words); }
+            if (seq_before == m_seq.load(std::memory_order_relaxed)) { return decode(words); }
         }
     }
 
