@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -16,19 +17,50 @@
 #include <mutex>
 #include <ranges>
 #include <span>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 namespace lcf::win::details {
 
 namespace stdr = std::ranges;
 
-constexpr Event & event_of(Event & event) noexcept { return event; }
-constexpr const Event & event_of(const Event & event) noexcept { return event; }
-constexpr Event & event_of(TimedEvent & event) noexcept { return event.m_event; }
-constexpr const Event & event_of(const TimedEvent & event) noexcept { return event.m_event; }
+constexpr auto & event_of(auto & event) noexcept
+{
+    if constexpr (std::same_as<std::remove_cvref_t<decltype(event)>, TimedEvent>) { return event.m_event; }
+    else { return event; }
+}
 
 constexpr void assign_timestamp(Event &, const Event &) noexcept {}
 constexpr void assign_timestamp(TimedEvent & dst, const TimedEvent & src) noexcept { dst.m_timestamp = src.m_timestamp; }
+
+constexpr bool try_coalesce_payload(PointerMoveEvent & prev, const PointerMoveEvent & next, DisplayFlags flags) noexcept
+{
+    if (has_flags(flags, DisplayFlags::eNoCoalesceMouseMoves) or prev.m_buttons != next.m_buttons) { return false; }
+    prev.m_x = next.m_x;
+    prev.m_y = next.m_y;
+    prev.m_delta_x += next.m_delta_x;
+    prev.m_delta_y += next.m_delta_y;
+    return true;
+}
+
+constexpr bool try_coalesce_payload(RawMouseDeltaEvent & prev, const RawMouseDeltaEvent & next, DisplayFlags flags) noexcept
+{
+    if (has_flags(flags, DisplayFlags::eNoCoalesceMouseMoves) or prev.m_buttons != next.m_buttons) { return false; }
+    prev.m_delta_x += next.m_delta_x;
+    prev.m_delta_y += next.m_delta_y;
+    return true;
+}
+
+constexpr bool try_coalesce_payload(ResizeEvent & prev, const ResizeEvent & next, DisplayFlags flags) noexcept
+{
+    if (has_flags(flags, DisplayFlags::eNoCoalesceResizes)) { return false; }
+    prev = next;
+    return true;
+}
+
+template <typename PayloadT>
+constexpr bool try_coalesce_payload(PayloadT &, const PayloadT &, DisplayFlags) noexcept { return false; }
 
 template <event_type_c EventT>
 class EventRingBuffer
@@ -100,40 +132,15 @@ public:
 private:
     bool tryCoalesceBackLocked(const EventT & incoming) noexcept
     {
-        const std::size_t last_idx = (m_tail == 0u ? m_ring.size() : m_tail) - 1u;
-        EventT & back_slot = m_ring[last_idx];
+        EventT & back_slot = m_ring[(m_tail == 0u ? m_ring.size() : m_tail) - 1u];
         Event & back = event_of(back_slot);
-        const Event & next_ev = event_of(incoming);
-        if (back.m_window_id != next_ev.m_window_id) { return false; }
-        if (not has_flags(m_flags, DisplayFlags::eNoCoalesceMouseMoves)) {
-            if (auto * prev = std::get_if<PointerMoveEvent>(&back.m_payload)) {
-                if (const auto * next = std::get_if<PointerMoveEvent>(&next_ev.m_payload); next and prev->m_buttons == next->m_buttons) {
-                    prev->m_x = next->m_x;
-                    prev->m_y = next->m_y;
-                    prev->m_delta_x += next->m_delta_x;
-                    prev->m_delta_y += next->m_delta_y;
-                    assign_timestamp(back_slot, incoming);
-                    return true;
-                }
-            } else if (auto * prev_raw = std::get_if<RawMouseDeltaEvent>(&back.m_payload)) {
-                if (const auto * next_raw = std::get_if<RawMouseDeltaEvent>(&next_ev.m_payload); next_raw and prev_raw->m_buttons == next_raw->m_buttons) {
-                    prev_raw->m_delta_x += next_raw->m_delta_x;
-                    prev_raw->m_delta_y += next_raw->m_delta_y;
-                    assign_timestamp(back_slot, incoming);
-                    return true;
-                }
-            }
-        }
-        if (not has_flags(m_flags, DisplayFlags::eNoCoalesceResizes)) {
-            if (auto * prev = std::get_if<ResizeEvent>(&back.m_payload)) {
-                if (const auto * next = std::get_if<ResizeEvent>(&next_ev.m_payload)) {
-                    *prev = *next;
-                    assign_timestamp(back_slot, incoming);
-                    return true;
-                }
-            }
-        }
-        return false;
+        const Event & next = event_of(incoming);
+        if (back.m_window_id != next.m_window_id or back.m_payload.index() != next.m_payload.index()) { return false; }
+        const bool merged = std::visit([&]<typename T>(T & prev) noexcept {
+            return try_coalesce_payload(prev, *std::get_if<T>(&next.m_payload), m_flags);
+        }, back.m_payload);
+        if (merged) { assign_timestamp(back_slot, incoming); }
+        return merged;
     }
 private:
     mutable std::mutex m_mutex;

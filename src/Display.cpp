@@ -58,23 +58,17 @@ namespace {
         and options.getEventQueueCapacity() > 0u and options.getEventQueueCapacity() <= UINT32_MAX;
 }
 
+[[nodiscard]] constexpr bool is_valid_ratio(float r) noexcept { return r > 0.0f and r <= 1.0f; }
+
 [[nodiscard]] constexpr bool has_valid_window_options(const WindowOptions & options) noexcept
 {
-    if (const auto ratio = options.getSizeRatio()) {
-        if (not (ratio->first > 0.0f and ratio->first <= 1.0f and ratio->second > 0.0f and ratio->second <= 1.0f)) {
-            return false;
-        }
-    } else if (options.getLogicalSize().isEmpty()) {
-        return false;
-    }
+    const auto ratio = options.getSizeRatio();
+    const bool size_ok = ratio ? (is_valid_ratio(ratio->first) and is_valid_ratio(ratio->second)) : not options.getLogicalSize().isEmpty();
     const auto min_size = options.getMinSize();
     const auto max_size = options.getMaxSize();
-    if (min_size and min_size->isEmpty()) { return false; }
-    if (max_size and max_size->isEmpty()) { return false; }
-    if (min_size and max_size and (min_size->getWidth() > max_size->getWidth() or min_size->getHeight() > max_size->getHeight())) {
-        return false;
-    }
-    return true;
+    if (not size_ok or (min_size and min_size->isEmpty()) or (max_size and max_size->isEmpty())) { return false; }
+    return not (min_size and max_size)
+        or (min_size->getWidth() <= max_size->getWidth() and min_size->getHeight() <= max_size->getHeight());
 }
 
 template <typename T>
@@ -219,27 +213,13 @@ struct DisplayImpl
     [[nodiscard]] bool takeWakePending() noexcept { return this->clearStateFlag(DisplayStateFlags::eWakePending); }
     [[nodiscard]] bool hasWakePending() const noexcept { return this->hasStateFlag(DisplayStateFlags::eWakePending); }
 
-    [[nodiscard]] const WindowSlot * findLiveSlot(std::uint32_t slot_index, WindowId id) const noexcept
+    template <typename Self>
+    [[nodiscard]] auto * findLiveSlot(this Self && self, std::uint32_t slot_index, WindowId id) noexcept
     {
-        if (not is_valid(id) or slot_index >= m_slots.size()) { return nullptr; }
-        const auto & slot = m_slots[slot_index];
-        return slot.m_active_id.load(std::memory_order_acquire) == id ? &slot : nullptr;
-    }
-
-    [[nodiscard]] WindowSlot * findLiveSlot(std::uint32_t slot_index, WindowId id) noexcept
-    {
-        if (not is_valid(id) or slot_index >= m_slots.size()) { return nullptr; }
-        auto & slot = m_slots[slot_index];
-        return slot.m_active_id.load(std::memory_order_acquire) == id ? &slot : nullptr;
-    }
-
-    template <typename Fn>
-    [[nodiscard]] std::error_code mutateWindow(std::uint32_t slot_index, WindowId id, Fn && fn) noexcept
-    {
-        if (not this->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
-        auto * slot_p = this->findLiveSlot(slot_index, id);
-        if (not slot_p) { return make_error_code(errc::window_not_created); }
-        return fn(m_platform_display_storage, slot_p->m_platform_window_storage);
+        using SlotPtr = decltype(self.m_slots.data());
+        if (not is_valid(id) or slot_index >= self.m_slots.size()) { return SlotPtr {nullptr}; }
+        auto & slot = self.m_slots[slot_index];
+        return slot.m_active_id.load(std::memory_order_acquire) == id ? &slot : SlotPtr {nullptr};
     }
 
     [[nodiscard]] std::error_code destroySlot(std::uint32_t slot_index, WindowId id) noexcept
@@ -308,27 +288,35 @@ std::expected<std::shared_ptr<DisplayImpl>, std::error_code> create_display_impl
     return impl_sp;
 }
 
-template <typename Fn>
-std::error_code mutate_window(const std::shared_ptr<DisplayImpl> & impl_sp, std::uint32_t slot_index, WindowId id, Fn && fn) noexcept
+[[nodiscard]] std::error_code check_owner_display(const std::shared_ptr<DisplayImpl> & impl_sp, bool reject_shutdown = false) noexcept
+{
+    if (not impl_sp or (reject_shutdown and impl_sp->hasStateFlag(DisplayStateFlags::eShutdown))) {
+        return make_error_code(errc::platform_init_failed);
+    }
+    if (not impl_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
+    return {};
+}
+
+template <typename Fn, typename... Args>
+std::error_code mutate_window(const std::shared_ptr<DisplayImpl> & impl_sp, std::uint32_t slot_index, WindowId id, Fn fn, Args &&... args) noexcept
 {
     if (not impl_sp) { return make_error_code(errc::window_not_created); }
-    return impl_sp->mutateWindow(slot_index, id, std::forward<Fn>(fn));
+    if (not impl_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
+    auto * slot_p = impl_sp->findLiveSlot(slot_index, id);
+    if (not slot_p) { return make_error_code(errc::window_not_created); }
+    return fn(impl_sp->m_platform_display_storage, slot_p->m_platform_window_storage, std::forward<Args>(args)...);
 }
 
 } // namespace
 
 std::expected<DisplayHandle, std::error_code> DisplayHandle::create(const DisplayOptions & options, std::type_identity<Event> tag) noexcept
 {
-    auto impl = create_display_impl(options, tag);
-    if (not impl) { return std::unexpected(impl.error()); }
-    return DisplayHandle {std::move(*impl)};
+    return create_display_impl(options, tag).transform([](auto impl) noexcept { return DisplayHandle {std::move(impl)}; });
 }
 
 std::expected<DisplayHandle, std::error_code> DisplayHandle::create(const DisplayOptions & options, std::type_identity<TimedEvent> tag) noexcept
 {
-    auto impl = create_display_impl(options, tag);
-    if (not impl) { return std::unexpected(impl.error()); }
-    return DisplayHandle {std::move(*impl)};
+    return create_display_impl(options, tag).transform([](auto impl) noexcept { return DisplayHandle {std::move(impl)}; });
 }
 
 DisplayHandle::~DisplayHandle() noexcept = default;
@@ -348,8 +336,7 @@ std::size_t DisplayHandle::getMaxWindowCount() const noexcept { return m_impl_sp
 
 std::expected<DisplayInfo, std::error_code> DisplayHandle::getPrimaryDisplay() const noexcept
 {
-    if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
-    if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
+    if (const auto ec = check_owner_display(m_impl_sp)) { return std::unexpected(ec); }
     return platform::get_primary_display(m_impl_sp->m_platform_display_storage);
 }
 
@@ -360,8 +347,7 @@ std::size_t DisplayHandle::getDisplayCount() const noexcept
 
 std::expected<DisplayInfo, std::error_code> DisplayHandle::getDisplay(std::size_t index) const noexcept
 {
-    if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
-    if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
+    if (const auto ec = check_owner_display(m_impl_sp)) { return std::unexpected(ec); }
     return platform::get_display(m_impl_sp->m_platform_display_storage, index);
 }
 
@@ -373,8 +359,7 @@ std::span<DisplayInfo> DisplayHandle::queryDisplays(std::span<DisplayInfo> out) 
 
 std::expected<CreatedWindow, std::error_code> DisplayHandle::createWindow(const WindowOptions & options) noexcept
 {
-    if (not m_impl_sp or m_impl_sp->hasStateFlag(DisplayStateFlags::eShutdown)) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
-    if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
+    if (const auto ec = check_owner_display(m_impl_sp, true)) { return std::unexpected(ec); }
     if (not has_valid_window_options(options)) { return std::unexpected(make_error_code(errc::invalid_argument)); }
     const auto free_it = stdr::find_if(m_impl_sp->m_slots, [](const auto & slot) noexcept {
         return not is_valid(slot.m_active_id.load(std::memory_order_relaxed));
@@ -401,22 +386,19 @@ std::expected<CreatedWindow, std::error_code> DisplayHandle::createWindow(const 
 
 std::expected<std::size_t, std::error_code> DisplayHandle::dispatchOsEvents() noexcept
 {
-    if (not m_impl_sp) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
-    if (not m_impl_sp->isOwnerThread()) { return std::unexpected(make_error_code(errc::wrong_thread)); }
+    if (const auto ec = check_owner_display(m_impl_sp)) { return std::unexpected(ec); }
     return platform::dispatch_os_events(m_impl_sp->m_platform_display_storage, m_impl_sp->host());
 }
 
 std::error_code DisplayHandle::wait() noexcept
 {
-    if (not m_impl_sp) { return make_error_code(errc::platform_init_failed); }
-    if (not m_impl_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
+    if (const auto ec = check_owner_display(m_impl_sp)) { return ec; }
     return platform::wait_until(m_impl_sp->m_platform_display_storage, m_impl_sp->host(), std::nullopt);
 }
 
 std::error_code DisplayHandle::waitUntil(clock_t::time_point deadline) noexcept
 {
-    if (not m_impl_sp) { return make_error_code(errc::platform_init_failed); }
-    if (not m_impl_sp->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
+    if (const auto ec = check_owner_display(m_impl_sp)) { return ec; }
     return platform::wait_until(m_impl_sp->m_platform_display_storage, m_impl_sp->host(), deadline);
 }
 
@@ -476,28 +458,28 @@ std::error_code DisplayHandle::focusWindow(std::uint32_t slot_index, WindowId id
 { return mutate_window(m_impl_sp, slot_index, id, &platform::window_focus); }
 
 std::error_code DisplayHandle::setWindowTitle(std::uint32_t slot_index, WindowId id, std::string_view utf8_title) noexcept
-{ return mutate_window(m_impl_sp, slot_index, id, [utf8_title](auto & d, auto & w) noexcept { return platform::window_set_title(d, w, utf8_title); }); }
+{ return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_title, utf8_title); }
 
 std::error_code DisplayHandle::setWindowLogicalSize(std::uint32_t slot_index, WindowId id, LogicalSize size) noexcept
 {
     if (size.isEmpty()) { return make_error_code(errc::invalid_argument); }
-    return mutate_window(m_impl_sp, slot_index, id, [size](auto & d, auto & w) noexcept { return platform::window_set_logical_size(d, w, size); });
+    return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_logical_size, size);
 }
 
 std::error_code DisplayHandle::setWindowPosition(std::uint32_t slot_index, WindowId id, Position position) noexcept
-{ return mutate_window(m_impl_sp, slot_index, id, [position](auto & d, auto & w) noexcept { return platform::window_set_position(d, w, position); }); }
+{ return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_position, position); }
 
 std::error_code DisplayHandle::setWindowMode(std::uint32_t slot_index, WindowId id, WindowMode mode) noexcept
-{ return mutate_window(m_impl_sp, slot_index, id, [mode](auto & d, auto & w) noexcept { return platform::window_set_mode(d, w, mode); }); }
+{ return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_mode, mode); }
 
 std::error_code DisplayHandle::setWindowResizable(std::uint32_t slot_index, WindowId id, bool resizable) noexcept
-{ return mutate_window(m_impl_sp, slot_index, id, [resizable](auto & d, auto & w) noexcept { return platform::window_set_resizable(d, w, resizable); }); }
+{ return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_resizable, resizable); }
 
 std::error_code DisplayHandle::setWindowBorderless(std::uint32_t slot_index, WindowId id, bool borderless) noexcept
-{ return mutate_window(m_impl_sp, slot_index, id, [borderless](auto & d, auto & w) noexcept { return platform::window_set_borderless(d, w, borderless); }); }
+{ return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_borderless, borderless); }
 
 std::error_code DisplayHandle::setWindowCursorMode(std::uint32_t slot_index, WindowId id, CursorMode mode) noexcept
-{ return mutate_window(m_impl_sp, slot_index, id, [mode](auto & d, auto & w) noexcept { return platform::window_set_cursor_mode(d, w, mode); }); }
+{ return mutate_window(m_impl_sp, slot_index, id, &platform::window_set_cursor_mode, mode); }
 
 std::error_code DisplayHandle::destroyWindow(std::uint32_t slot_index, WindowId id) noexcept
 { return m_impl_sp ? m_impl_sp->destroySlot(slot_index, id) : std::error_code {}; }
