@@ -19,16 +19,21 @@
 
 ```powershell
 cmake --preset clang
-cmake --build build/clang --config Debug
-cmake --build build/clang --config Debug --target window_verify_run
-ctest --test-dir build/clang -C Debug --output-on-failure
+cmake --build --preset clang-debug
+ctest --preset clang-debug
 ```
 
-交互式 Win32 沙盒示例：
+示例程序（`examples/`）与本地实验沙盒（`sandbox/`）：
 
 ```powershell
-cmake --build build/clang --config Debug --target window_sandbox
-.\build\clang\tests\sandbox\Debug\window_sandbox.exe
+# 多线程交互式窗口与输入示例（支持 --smoke）
+cmake --build --preset clang-debug --target window_example_interactive
+.\build\clang\examples\interactive\Debug\window_example_interactive.exe
+
+# 最小基础示例（支持 --smoke）与本地沙盒
+cmake --build --preset clang-debug --target window_example_basic window_sandbox
+.\build\clang\examples\basic\Debug\window_example_basic.exe --smoke
+.\build\clang\sandbox\Debug\window_sandbox.exe
 ```
 
 ## 快速示例

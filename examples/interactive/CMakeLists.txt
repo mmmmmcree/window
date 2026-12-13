@@ -1,0 +1,8 @@
+set(interactive_target ${lib_example_target_prefix}_interactive)
+add_executable(${interactive_target} ${lib_example_exclude_from_all} interactive_main.cpp)
+set(_interactive_extra_libs)
+if(UNIX OR APPLE)
+    find_package(Threads REQUIRED)
+    list(APPEND _interactive_extra_libs Threads::Threads)
+endif()
+lcf_executable_target(${interactive_target} ${_interactive_extra_libs})

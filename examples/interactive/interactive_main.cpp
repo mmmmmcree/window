@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <iostream>
 #include <memory_resource>
@@ -15,11 +16,8 @@
 #include <variant>
 #include <vector>
 
-#include "library_under_test.h"
-
-#if !LCF_TEST_USE_MODULES
-    #include <window/utils/storage.h>
-#endif
+#include <window/Display.h>
+#include <window/utils/storage.h>
 
 namespace win = lcf::win;
 namespace stdr = std::ranges;
@@ -72,7 +70,7 @@ int main(int argc, char ** argv)
     auto display = std::move(*expected_display);
 
     win::WindowOptions win_options;
-    win_options.setTitle("lcf::win sandbox - F11 Fullscreen / L Lock / H Hide / C Confine / N Normal / Esc Quit")
+    win_options.setTitle("lcf::win interactive example - F11 Fullscreen / L Lock / H Hide / C Confine / N Normal / Esc Quit")
         .setSizeRatio(0.5f, 0.5f);
     if (smoke_mode) { win_options.addFlags(win::WindowFlags::eHidden); }
     auto expected_window = display.createWindow(win_options);

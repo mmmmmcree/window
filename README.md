@@ -19,16 +19,21 @@ Standalone C++23 dependency-free cross-platform windowing library (namespace `lc
 
 ```powershell
 cmake --preset clang
-cmake --build build/clang --config Debug
-cmake --build build/clang --config Debug --target window_verify_run
-ctest --test-dir build/clang -C Debug --output-on-failure
+cmake --build --preset clang-debug
+ctest --preset clang-debug
 ```
 
-Interactive Win32 sandbox:
+Examples (`examples/`) and local scratchpad (`sandbox/`):
 
 ```powershell
-cmake --build build/clang --config Debug --target window_sandbox
-.\build\clang\tests\sandbox\Debug\window_sandbox.exe
+# Interactive multi-threaded window & input demo (supports --smoke)
+cmake --build --preset clang-debug --target window_example_interactive
+.\build\clang\examples\interactive\Debug\window_example_interactive.exe
+
+# Minimal basic example (supports --smoke) and sandbox scratchpad
+cmake --build --preset clang-debug --target window_example_basic window_sandbox
+.\build\clang\examples\basic\Debug\window_example_basic.exe --smoke
+.\build\clang\sandbox\Debug\window_sandbox.exe
 ```
 
 ## Quick Example
