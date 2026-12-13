@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
@@ -47,6 +48,8 @@ namespace lcf::win::details::platform::macos_detail {
 struct CocoaDisplayData
 {
     DisplayHost m_host {};
+    CocoaWindowData * m_cursor_owner_p = nullptr;
+    CocoaWindowData * m_presentation_owner_p = nullptr;
     bool m_initialized = false;
     bool m_cursor_hidden = false;
     bool m_mouse_disassociated = false;
@@ -81,7 +84,9 @@ struct CocoaWindowData
 };
 
 static_assert(sizeof(CocoaDisplayData) <= sizeof(PlatformDisplayStorage));
+static_assert(alignof(CocoaDisplayData) <= alignof(PlatformDisplayStorage));
 static_assert(sizeof(CocoaWindowData) <= sizeof(PlatformWindowStorage));
+static_assert(alignof(CocoaWindowData) <= alignof(PlatformWindowStorage));
 
 CocoaDisplayData & as_disp(PlatformDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<CocoaDisplayData *>(s.m_bytes)); }
 const CocoaDisplayData & as_disp(const PlatformDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<const CocoaDisplayData *>(s.m_bytes)); }
@@ -193,9 +198,16 @@ void sync_cursor_capture(CocoaWindowData & win) noexcept
     const bool need_hide = active and (mode == CursorMode::eHidden or mode == CursorMode::eLocked);
     const bool need_lock = active and (mode == CursorMode::eLocked);
 
-    set_cursor_hidden(d, need_hide);
-    if (need_lock and not d.m_mouse_disassociated) { warp_cursor_to_window_center(win); }
-    set_mouse_disassociated(d, need_lock);
+    if (need_hide or need_lock) {
+        d.m_cursor_owner_p = &win;
+        set_cursor_hidden(d, need_hide);
+        if (need_lock and not d.m_mouse_disassociated) { warp_cursor_to_window_center(win); }
+        set_mouse_disassociated(d, need_lock);
+    } else if (d.m_cursor_owner_p == &win) {
+        set_cursor_hidden(d, false);
+        set_mouse_disassociated(d, false);
+        d.m_cursor_owner_p = nullptr;
+    }
 }
 
 void sync_metal_layer_geometry(CocoaWindowData & win) noexcept
@@ -242,12 +254,18 @@ void sync_presentation_options(CocoaWindowData & win) noexcept
         and win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eBorderless
         and win.m_state.m_visible
         and win.m_state.m_focused;
-    if (want_hide and not d.m_borderless_fs_presentation) {
-        [NSApp setPresentationOptions:NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar];
-        d.m_borderless_fs_presentation = true;
-    } else if (not want_hide and d.m_borderless_fs_presentation) {
-        [NSApp setPresentationOptions:NSApplicationPresentationDefault];
-        d.m_borderless_fs_presentation = false;
+    if (want_hide) {
+        d.m_presentation_owner_p = &win;
+        if (not d.m_borderless_fs_presentation) {
+            [NSApp setPresentationOptions:NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar];
+            d.m_borderless_fs_presentation = true;
+        }
+    } else if (d.m_presentation_owner_p == &win) {
+        if (d.m_borderless_fs_presentation) {
+            [NSApp setPresentationOptions:NSApplicationPresentationDefault];
+            d.m_borderless_fs_presentation = false;
+        }
+        d.m_presentation_owner_p = nullptr;
     }
 }
 
@@ -705,7 +723,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     @autoreleasepool {
         // macOS AppKit requires UI/event-pump ownership on Thread 0.
         if (not [NSThread isMainThread]) { return make_error_code(errc::wrong_thread); }
-        auto * d = ::new (storage.m_bytes) CocoaDisplayData {};
+        auto * d = std::construct_at(reinterpret_cast<CocoaDisplayData *>(storage.m_bytes));
         d->m_host = host;
         [NSApplication sharedApplication];
         using Policy = win::platform::DisplayOptions::ActivationPolicy;
@@ -736,7 +754,7 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost) noexcept
             d.m_borderless_fs_presentation = false;
         }
         d.m_initialized = false;
-        d.~CocoaDisplayData();
+        std::destroy_at(&d);
     }
 }
 
@@ -880,7 +898,7 @@ std::error_code window_create(
                                                               defer:NO];
         if (not ns_win) { return make_error_code(errc::window_creation_failed); }
 
-        auto * win = ::new (win_storage.m_bytes) CocoaWindowData {};
+        auto * win = std::construct_at(reinterpret_cast<CocoaWindowData *>(win_storage.m_bytes));
         win->m_display_p = &d;
         win->m_ns_window = ns_win;
         win->m_host = host;
@@ -967,10 +985,8 @@ void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storag
         auto & win = as_win(win_storage);
         win.m_state.m_fullscreen = false;
         win.m_state.m_visible = false;
-        if (win.m_state.m_focused) {
-            win.m_state.m_focused = false;
-            sync_cursor_capture(win);
-        }
+        win.m_state.m_focused = false;
+        sync_cursor_capture(win);
         sync_presentation_options(win);
         if (win.m_view) { win.m_view.windowData = nullptr; }
         if (win.m_delegate) { win.m_delegate.windowData = nullptr; }
@@ -979,7 +995,7 @@ void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storag
             [win.m_ns_window orderOut:nil];
             [win.m_ns_window close];
         }
-        win.~CocoaWindowData();
+        std::destroy_at(&win);
     }
 }
 
@@ -1039,9 +1055,20 @@ std::error_code window_set_logical_size(PlatformDisplayStorage &, PlatformWindow
     @autoreleasepool {
         auto & win = as_win(win_storage);
         if (not win.m_ns_window) { return make_error_code(errc::window_not_created); }
+        const auto prev_px = win.m_state.m_pixel_size;
+        const auto prev_epoch = win.m_state.m_resize_epoch;
         [win.m_ns_window setContentSize:NSMakeSize(size.m_width, size.m_height)];
         sync_metal_layer_geometry(win);
+        const bool resized_here = win.m_state.m_pixel_size != prev_px and win.m_state.m_resize_epoch == prev_epoch;
+        if (resized_here) { ++win.m_state.m_resize_epoch; }
         publish_state(win);
+        if (resized_here) {
+            emit_event(win, ResizeEvent {
+                .m_pixel_size = win.m_state.m_pixel_size,
+                .m_logical_size = win.m_state.m_logical_size,
+                .m_epoch = win.m_state.m_resize_epoch,
+            });
+        }
         return {};
     }
 }
