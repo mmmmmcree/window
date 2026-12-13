@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -57,7 +58,7 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost host) noexce
 [[nodiscard]] std::expected<DisplayInfo, std::error_code> get_display(const PlatformDisplayStorage & storage, std::size_t index) noexcept;
 [[nodiscard]] std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, std::span<DisplayInfo> out) noexcept;
 [[nodiscard]] std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplayStorage & storage, DisplayHost host) noexcept;
-[[nodiscard]] std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, std::chrono::steady_clock::time_point deadline) noexcept;
+[[nodiscard]] std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, std::optional<std::chrono::steady_clock::time_point> deadline) noexcept;
 [[nodiscard]] bool has_pending_os_events(const PlatformDisplayStorage & storage) noexcept;
 void wake(PlatformDisplayStorage & storage) noexcept;
 [[nodiscard]] std::error_code window_create(

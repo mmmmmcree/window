@@ -2,7 +2,7 @@
 #include "platform/win32/win32_keycodes.h"
 
 #include <window/config/defaults.h>
-#include <window/core/error.h>
+#include <window/error.h>
 
 #include <windowsx.h>
 

@@ -14,7 +14,7 @@ std::size_t get_display_count(const LinuxDisplayStorage & storage) noexcept;
 std::expected<DisplayInfo, std::error_code> get_display(const LinuxDisplayStorage & storage, std::size_t index) noexcept;
 std::span<DisplayInfo> query_displays(const LinuxDisplayStorage & storage, std::span<DisplayInfo> out) noexcept;
 [[nodiscard]] std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStorage & storage, DisplayHost host) noexcept;
-std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept;
+std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept;
 bool has_pending_os_events(const LinuxDisplayStorage & storage) noexcept;
 void wake(LinuxDisplayStorage & storage) noexcept;
 std::error_code window_create(

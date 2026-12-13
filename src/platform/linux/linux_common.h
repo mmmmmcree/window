@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <optional>
 #include <utility>
 
 #include <cerrno>
@@ -77,12 +78,12 @@ private:
     int m_fd = -1;
 };
 
-inline int compute_poll_timeout_ms(clock_t::time_point deadline) noexcept
+inline int compute_poll_timeout_ms(std::optional<clock_t::time_point> deadline) noexcept
 {
-    if (deadline == clock_t::time_point::max()) { return -1; }
+    if (not deadline) { return -1; }
     const auto now = clock_t::now();
-    if (deadline <= now) { return 0; }
-    const auto remaining_us = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now).count();
+    if (*deadline <= now) { return 0; }
+    const auto remaining_us = std::chrono::duration_cast<std::chrono::microseconds>(*deadline - now).count();
     const auto ms = (remaining_us + 999) / 1000;
     return static_cast<int>(std::min<std::int64_t>(ms, std::numeric_limits<int>::max()));
 }

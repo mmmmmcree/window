@@ -3,7 +3,7 @@
 #include "platform/macos/macos_keycodes.h"
 
 #include <window/config/defaults.h>
-#include <window/core/error.h>
+#include <window/error.h>
 
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -805,17 +806,17 @@ std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplaySt
     }
 }
 
-std::error_code wait_until(PlatformDisplayStorage &, DisplayHost host, clock_t::time_point deadline) noexcept
+std::error_code wait_until(PlatformDisplayStorage &, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept
 {
     @autoreleasepool {
         if (host.takeWakePending()) { return {}; }
         NSDate * until_date = nil;
-        if (deadline == clock_t::time_point::max()) {
+        if (not deadline) {
             until_date = [NSDate distantFuture];
         } else {
             const auto now = clock_t::now();
-            if (deadline <= now) { return {}; }
-            const double seconds = std::chrono::duration<double>(deadline - now).count();
+            if (*deadline <= now) { return {}; }
+            const double seconds = std::chrono::duration<double>(*deadline - now).count();
             until_date = [NSDate dateWithTimeIntervalSinceNow:seconds];
         }
         (void)[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until_date inMode:NSDefaultRunLoopMode dequeue:NO];

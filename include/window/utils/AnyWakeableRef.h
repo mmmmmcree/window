@@ -27,11 +27,11 @@ public:
     constexpr AnyWakeableRef(AnyWakeableRef &&) noexcept = default;
     constexpr AnyWakeableRef & operator=(const AnyWakeableRef &) noexcept = default;
     constexpr AnyWakeableRef & operator=(AnyWakeableRef &&) noexcept = default;
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return m_wake_f != nullptr; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return m_wakeable_p != nullptr and m_wake_f != nullptr; }
     [[nodiscard]] constexpr bool operator==(const AnyWakeableRef &) const noexcept = default;
 public:
     constexpr void reset() noexcept { m_wakeable_p = nullptr; m_wake_f = nullptr; }
-    void wake() const noexcept { if (m_wake_f) { m_wake_f(m_wakeable_p); } }
+    void wake() const noexcept { if (*this) { m_wake_f(m_wakeable_p); } }
 private:
     void * m_wakeable_p = nullptr;
     void (*m_wake_f)(void *) noexcept = nullptr;

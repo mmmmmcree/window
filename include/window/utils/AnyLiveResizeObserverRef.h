@@ -3,7 +3,6 @@
 #include <window/WindowEvent.h>
 #include <window/config/macros.h>
 #include <window/declarations/concepts.h>
-#include <window/declarations/structs.h>
 
 #include <concepts>
 #include <cstddef>

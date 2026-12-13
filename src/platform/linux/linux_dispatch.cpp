@@ -4,10 +4,11 @@
 #include "platform/linux/wayland_backend.h"
 #include "platform/linux/xcb_backend.h"
 
-#include <window/core/error.h>
+#include <window/error.h>
 
 #include <cstdlib>
 #include <new>
+#include <optional>
 #include <string_view>
 
 namespace lcf::win::details::platform {
@@ -133,7 +134,7 @@ std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplaySt
     }
 }
 
-std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, std::chrono::steady_clock::time_point deadline) noexcept
+std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, std::optional<std::chrono::steady_clock::time_point> deadline) noexcept
 {
     auto & slot = as_linux_display(storage);
     switch (slot.m_backend_kind) {

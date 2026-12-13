@@ -70,7 +70,6 @@ public:
     EventDrainView(EventDrainView &&) noexcept = default;
     EventDrainView & operator=(const EventDrainView &) noexcept = default;
     EventDrainView & operator=(EventDrainView &&) noexcept = default;
-    [[nodiscard]] explicit operator bool() const noexcept { return not this->empty(); }
 public:
     [[nodiscard]] bool empty() const noexcept { return not m_has_pending_f or m_max_count == 0u or not m_has_pending_f(m_source_p); }
     [[nodiscard]] Iterator begin() const noexcept

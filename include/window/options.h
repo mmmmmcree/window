@@ -33,8 +33,9 @@ public:
     constexpr Self & setMaxWindows(std::size_t max_windows) noexcept { m_max_windows = max_windows; return *this; }
     constexpr Self & setEventQueueCapacity(std::size_t capacity) noexcept { m_event_queue_capacity = capacity; return *this; }
     constexpr Self & setOverflowPolicy(OverflowPolicy policy) noexcept { m_overflow_policy = policy; return *this; }
-    constexpr Self & setCoalesceMouseMoves(bool enabled) noexcept { m_coalesce_mouse_moves = enabled; return *this; }
-    constexpr Self & setCoalesceResizes(bool enabled) noexcept { m_coalesce_resizes = enabled; return *this; }
+    constexpr Self & setFlags(DisplayFlags flags) noexcept { m_flags = flags; return *this; }
+    constexpr Self & addFlags(DisplayFlags flags) noexcept { m_flags |= flags; return *this; }
+    constexpr Self & removeFlags(DisplayFlags flags) noexcept { m_flags &= ~flags; return *this; }
     constexpr Self & setWakeTarget(AnyWakeableRef wake_target) noexcept { m_wake_target = wake_target; return *this; }
     constexpr Self & setLiveResizeObserver(AnyLiveResizeObserverRef observer) noexcept { m_live_resize_observer = observer; return *this; }
     constexpr Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
@@ -45,8 +46,7 @@ public:
     [[nodiscard]] constexpr std::size_t getMaxWindows() const noexcept { return m_max_windows; }
     [[nodiscard]] constexpr std::size_t getEventQueueCapacity() const noexcept { return m_event_queue_capacity; }
     [[nodiscard]] constexpr OverflowPolicy getOverflowPolicy() const noexcept { return m_overflow_policy; }
-    [[nodiscard]] constexpr bool isCoalescingMouseMoves() const noexcept { return m_coalesce_mouse_moves; }
-    [[nodiscard]] constexpr bool isCoalescingResizes() const noexcept { return m_coalesce_resizes; }
+    [[nodiscard]] constexpr DisplayFlags getFlags() const noexcept { return m_flags; }
     [[nodiscard]] constexpr AnyWakeableRef getWakeTarget() const noexcept { return m_wake_target; }
     [[nodiscard]] constexpr AnyLiveResizeObserverRef getLiveResizeObserver() const noexcept { return m_live_resize_observer; }
     [[nodiscard]] std::pmr::memory_resource & getMemoryResource() const noexcept { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
@@ -55,8 +55,7 @@ private:
     std::size_t m_max_windows = config::k_default_max_windows;
     std::size_t m_event_queue_capacity = config::k_default_event_queue_capacity;
     OverflowPolicy m_overflow_policy = config::k_default_overflow_policy;
-    bool m_coalesce_mouse_moves = config::k_default_coalesce_mouse_moves;
-    bool m_coalesce_resizes = config::k_default_coalesce_resizes;
+    DisplayFlags m_flags = config::k_default_display_flags;
     AnyWakeableRef m_wake_target {};
     AnyLiveResizeObserverRef m_live_resize_observer {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;
@@ -67,36 +66,38 @@ class WindowOptions
 {
     using Self = WindowOptions;
 public:
-    ~WindowOptions() noexcept = default;
-    WindowOptions() noexcept = default;
-    WindowOptions(const WindowOptions &) = default;
-    WindowOptions(WindowOptions &&) noexcept = default;
-    WindowOptions & operator=(const WindowOptions &) = default;
-    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+    constexpr ~WindowOptions() noexcept = default;
+    constexpr WindowOptions() noexcept = default;
+    constexpr WindowOptions(const WindowOptions &) = default;
+    constexpr WindowOptions(WindowOptions &&) noexcept = default;
+    constexpr WindowOptions & operator=(const WindowOptions &) = default;
+    constexpr WindowOptions & operator=(WindowOptions &&) noexcept = default;
 public:
-    Self & setTitle(std::string_view utf8_title) { m_title.assign(utf8_title); return *this; }
-    Self & setLogicalSize(LogicalSize size) noexcept { m_logical_size = size; m_size_ratio.reset(); return *this; }
-    Self & setSizeRatio(float width_ratio, float height_ratio) noexcept { m_size_ratio = std::pair {width_ratio, height_ratio}; return *this; }
-    Self & setPosition(Position position) noexcept { m_position = position; return *this; }
-    Self & clearPosition() noexcept { m_position.reset(); return *this; }
-    Self & setMinSize(LogicalSize size) noexcept { m_min_size = size; return *this; }
-    Self & setMaxSize(LogicalSize size) noexcept { m_max_size = size; return *this; }
-    Self & setFlags(WindowFlags flags) noexcept { m_flags = flags; return *this; }
-    Self & addFlags(WindowFlags flags) noexcept { m_flags |= flags; return *this; }
-    Self & removeFlags(WindowFlags flags) noexcept { m_flags &= ~flags; return *this; }
-    Self & setCursorMode(CursorMode mode) noexcept { m_cursor_mode = mode; return *this; }
-    Self & setPlatformOptions(platform::WindowOptions options) noexcept { m_platform_window_options = std::move(options); return *this; }
-    [[nodiscard]] platform::WindowOptions & platformOptions() noexcept { return m_platform_window_options; }
+    constexpr Self & setTitle(std::string_view utf8_title) { m_title.assign(utf8_title); return *this; }
+    constexpr Self & setLogicalSize(LogicalSize size) noexcept { m_logical_size = size; m_size_ratio.reset(); return *this; }
+    constexpr Self & setSizeRatio(float width_ratio, float height_ratio) noexcept { m_size_ratio = std::pair {width_ratio, height_ratio}; return *this; }
+    constexpr Self & setPosition(Position position) noexcept { m_position = position; return *this; }
+    constexpr Self & clearPosition() noexcept { m_position.reset(); return *this; }
+    constexpr Self & setMinSize(LogicalSize size) noexcept { m_min_size = size; return *this; }
+    constexpr Self & clearMinSize() noexcept { m_min_size.reset(); return *this; }
+    constexpr Self & setMaxSize(LogicalSize size) noexcept { m_max_size = size; return *this; }
+    constexpr Self & clearMaxSize() noexcept { m_max_size.reset(); return *this; }
+    constexpr Self & setFlags(WindowFlags flags) noexcept { m_flags = flags; return *this; }
+    constexpr Self & addFlags(WindowFlags flags) noexcept { m_flags |= flags; return *this; }
+    constexpr Self & removeFlags(WindowFlags flags) noexcept { m_flags &= ~flags; return *this; }
+    constexpr Self & setCursorMode(CursorMode mode) noexcept { m_cursor_mode = mode; return *this; }
+    constexpr Self & setPlatformOptions(platform::WindowOptions options) noexcept { m_platform_window_options = std::move(options); return *this; }
+    [[nodiscard]] constexpr platform::WindowOptions & platformOptions() noexcept { return m_platform_window_options; }
 public:
-    [[nodiscard]] std::string_view getTitle() const noexcept { return m_title; }
-    [[nodiscard]] LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
-    [[nodiscard]] std::optional<std::pair<float, float>> getSizeRatio() const noexcept { return m_size_ratio; }
-    [[nodiscard]] std::optional<Position> getPosition() const noexcept { return m_position; }
-    [[nodiscard]] std::optional<LogicalSize> getMinSize() const noexcept { return m_min_size; }
-    [[nodiscard]] std::optional<LogicalSize> getMaxSize() const noexcept { return m_max_size; }
-    [[nodiscard]] WindowFlags getFlags() const noexcept { return m_flags; }
-    [[nodiscard]] CursorMode getCursorMode() const noexcept { return m_cursor_mode; }
-    [[nodiscard]] const platform::WindowOptions & getPlatformOptions() const noexcept { return m_platform_window_options; }
+    [[nodiscard]] constexpr std::string_view getTitle() const noexcept { return m_title; }
+    [[nodiscard]] constexpr LogicalSize getLogicalSize() const noexcept { return m_logical_size; }
+    [[nodiscard]] constexpr std::optional<std::pair<float, float>> getSizeRatio() const noexcept { return m_size_ratio; }
+    [[nodiscard]] constexpr std::optional<Position> getPosition() const noexcept { return m_position; }
+    [[nodiscard]] constexpr std::optional<LogicalSize> getMinSize() const noexcept { return m_min_size; }
+    [[nodiscard]] constexpr std::optional<LogicalSize> getMaxSize() const noexcept { return m_max_size; }
+    [[nodiscard]] constexpr WindowFlags getFlags() const noexcept { return m_flags; }
+    [[nodiscard]] constexpr CursorMode getCursorMode() const noexcept { return m_cursor_mode; }
+    [[nodiscard]] constexpr const platform::WindowOptions & getPlatformOptions() const noexcept { return m_platform_window_options; }
 private:
     std::string m_title {};
     LogicalSize m_logical_size = config::k_default_window_logical_size;

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <window/config/macros.h>
-#include <window/declarations/structs.h>
+#include <window/declarations/enums.h>
 
 #include <concepts>
 #include <type_traits>

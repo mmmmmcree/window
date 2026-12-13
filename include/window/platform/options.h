@@ -3,8 +3,10 @@
 #include <window/config/macros.h>
 
 #include <cstdint>
+#if defined(__linux__)
 #include <string>
 #include <string_view>
+#endif
 
 LCF_WINDOW_EXPORT
 namespace lcf::win::platform {
@@ -21,12 +23,12 @@ public:
         eRespectExisting,
     };
 public:
-    ~DisplayOptions() noexcept = default;
-    DisplayOptions() noexcept = default;
-    DisplayOptions(const DisplayOptions &) noexcept = default;
-    DisplayOptions(DisplayOptions &&) noexcept = default;
-    DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
-    DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
+    constexpr ~DisplayOptions() noexcept = default;
+    constexpr DisplayOptions() noexcept = default;
+    constexpr DisplayOptions(const DisplayOptions &) noexcept = default;
+    constexpr DisplayOptions(DisplayOptions &&) noexcept = default;
+    constexpr DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
+    constexpr DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
 public:
     constexpr Self & setDpiAwareness(DpiAwareness policy) noexcept { m_dpi_awareness = policy; return *this; }
     constexpr Self & setHighResolutionTimer(bool enabled) noexcept { m_use_high_resolution_timer = enabled; return *this; }
@@ -41,12 +43,12 @@ private:
 class WindowOptions
 {
 public:
-    ~WindowOptions() noexcept = default;
-    WindowOptions() noexcept = default;
-    WindowOptions(const WindowOptions &) noexcept = default;
-    WindowOptions(WindowOptions &&) noexcept = default;
-    WindowOptions & operator=(const WindowOptions &) noexcept = default;
-    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+    constexpr ~WindowOptions() noexcept = default;
+    constexpr WindowOptions() noexcept = default;
+    constexpr WindowOptions(const WindowOptions &) noexcept = default;
+    constexpr WindowOptions(WindowOptions &&) noexcept = default;
+    constexpr WindowOptions & operator=(const WindowOptions &) noexcept = default;
+    constexpr WindowOptions & operator=(WindowOptions &&) noexcept = default;
 };
 
 #elif defined(__APPLE__)
@@ -62,12 +64,12 @@ public:
         eRespectExisting,
     };
 public:
-    ~DisplayOptions() noexcept = default;
-    DisplayOptions() noexcept = default;
-    DisplayOptions(const DisplayOptions &) noexcept = default;
-    DisplayOptions(DisplayOptions &&) noexcept = default;
-    DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
-    DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
+    constexpr ~DisplayOptions() noexcept = default;
+    constexpr DisplayOptions() noexcept = default;
+    constexpr DisplayOptions(const DisplayOptions &) noexcept = default;
+    constexpr DisplayOptions(DisplayOptions &&) noexcept = default;
+    constexpr DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
+    constexpr DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
 public:
     constexpr Self & setActivationPolicy(ActivationPolicy policy) noexcept { m_activation_policy = policy; return *this; }
 public:
@@ -86,12 +88,12 @@ public:
         eNativeSpaces,
     };
 public:
-    ~WindowOptions() noexcept = default;
-    WindowOptions() noexcept = default;
-    WindowOptions(const WindowOptions &) noexcept = default;
-    WindowOptions(WindowOptions &&) noexcept = default;
-    WindowOptions & operator=(const WindowOptions &) noexcept = default;
-    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+    constexpr ~WindowOptions() noexcept = default;
+    constexpr WindowOptions() noexcept = default;
+    constexpr WindowOptions(const WindowOptions &) noexcept = default;
+    constexpr WindowOptions(WindowOptions &&) noexcept = default;
+    constexpr WindowOptions & operator=(const WindowOptions &) noexcept = default;
+    constexpr WindowOptions & operator=(WindowOptions &&) noexcept = default;
 public:
     constexpr Self & setFullscreenStyle(FullscreenStyle style) noexcept { m_fullscreen_style = style; return *this; }
 public:
@@ -114,12 +116,12 @@ public:
         eXcbOnly,
     };
 public:
-    ~DisplayOptions() noexcept = default;
-    DisplayOptions() noexcept = default;
-    DisplayOptions(const DisplayOptions &) noexcept = default;
-    DisplayOptions(DisplayOptions &&) noexcept = default;
-    DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
-    DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
+    constexpr ~DisplayOptions() noexcept = default;
+    constexpr DisplayOptions() noexcept = default;
+    constexpr DisplayOptions(const DisplayOptions &) noexcept = default;
+    constexpr DisplayOptions(DisplayOptions &&) noexcept = default;
+    constexpr DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
+    constexpr DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
 public:
     constexpr Self & setBackendPreference(BackendPreference preference) noexcept { m_backend_preference = preference; return *this; }
 public:
@@ -132,16 +134,16 @@ class WindowOptions
 {
     using Self = WindowOptions;
 public:
-    ~WindowOptions() noexcept = default;
-    WindowOptions() noexcept = default;
-    WindowOptions(const WindowOptions &) = default;
-    WindowOptions(WindowOptions &&) noexcept = default;
-    WindowOptions & operator=(const WindowOptions &) = default;
-    WindowOptions & operator=(WindowOptions &&) noexcept = default;
+    constexpr ~WindowOptions() noexcept = default;
+    constexpr WindowOptions() noexcept = default;
+    constexpr WindowOptions(const WindowOptions &) = default;
+    constexpr WindowOptions(WindowOptions &&) noexcept = default;
+    constexpr WindowOptions & operator=(const WindowOptions &) = default;
+    constexpr WindowOptions & operator=(WindowOptions &&) noexcept = default;
 public:
-    Self & setAppId(std::string_view app_id) { m_app_id.assign(app_id.data(), app_id.size()); return *this; }
+    constexpr Self & setAppId(std::string_view app_id) { m_app_id.assign(app_id); return *this; }
 public:
-    [[nodiscard]] std::string_view getAppId() const noexcept { return m_app_id; }
+    [[nodiscard]] constexpr std::string_view getAppId() const noexcept { return m_app_id; }
 private:
     std::string m_app_id {};
 };

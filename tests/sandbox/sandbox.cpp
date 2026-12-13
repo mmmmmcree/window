@@ -1,5 +1,3 @@
-#include "library_under_test.h"
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -16,6 +14,12 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "library_under_test.h"
+
+#if !LCF_TEST_USE_MODULES
+    #include <window/utils/storage.h>
+#endif
 
 namespace win = lcf::win;
 namespace stdr = std::ranges;
@@ -56,10 +60,10 @@ int main(int argc, char ** argv)
     ConsumerWakeSignal consumer_wake {};
     LiveResizeMonitor resize_monitor {};
     win::DisplayOptions options;
-    options.setMaxWindows(4).setEventQueueCapacity(512).setCoalesceMouseMoves(true).setWakeTarget(consumer_wake).setLiveResizeObserver(resize_monitor);
+    options.setMaxWindows(4).setEventQueueCapacity(512).setWakeTarget(consumer_wake).setLiveResizeObserver(resize_monitor);
 
-    const auto req = win::get_storage_requirements(options);
-    std::vector<std::byte> backing_storage(req.getSizeInBytes() + req.getAlignment());
+    const auto req = win::storage_requirements_of<win::Display>(options);
+    std::vector<std::byte> backing_storage(req.getSizeBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {backing_storage.data(), backing_storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
@@ -144,7 +148,7 @@ int main(int argc, char ** argv)
         if (const int next_cursor = requested_cursor_mode.exchange(-1, std::memory_order_acq_rel); next_cursor >= 0) {
             (void)window.setCursorMode(static_cast<win::CursorMode>(next_cursor));
         }
-        if (running.load(std::memory_order_acquire) and display.canWait()) { (void)display.waitUntil(); }
+        if (running.load(std::memory_order_acquire) and display.canWait()) { (void)display.wait(); }
     }
 
     consumer_wake.wake();

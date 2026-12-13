@@ -3,13 +3,14 @@
 #include "platform/linux/linux_keycodes.h"
 #include "platform/linux/wayland_abi.h"
 
-#include <window/core/error.h>
+#include <window/error.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -964,12 +965,12 @@ std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStora
     return total;
 }
 
-std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
+std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept
 {
     auto & d = as_disp(storage);
     if (not d.m_wl_display or d.m_api_p->display_get_error(d.m_wl_display) != 0) { return make_error_code(errc::platform_init_failed); }
     if (host.takeWakePending()) { d.m_wake_event_fd.drain(); return {}; }
-    if (d.m_has_repeat and d.m_repeat_next_time < deadline) { deadline = d.m_repeat_next_time; }
+    if (d.m_has_repeat and (not deadline or d.m_repeat_next_time < *deadline)) { deadline = d.m_repeat_next_time; }
 
     // Non-zero means events are already queued in libwayland's client queue; return immediately.
     if (d.m_api_p->display_prepare_read(d.m_wl_display) != 0) { return {}; }

@@ -3,7 +3,7 @@
 #include "platform/linux/linux_keycodes.h"
 #include "platform/linux/xcb_abi.h"
 
-#include <window/core/error.h>
+#include <window/error.h>
 
 #include <algorithm>
 #include <array>
@@ -13,6 +13,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <optional>
 #include <ranges>
 #include <string_view>
 
@@ -841,7 +842,7 @@ std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStora
     return processed;
 }
 
-std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
+std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept
 {
     auto & d = as_disp(storage);
     if (not d.m_connection or d.m_api_p->connection_has_error(d.m_connection)) { return make_error_code(errc::platform_init_failed); }

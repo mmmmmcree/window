@@ -4,6 +4,7 @@
 #include <window/export.h>
 
 #include <system_error>
+#include <type_traits>
 #include <utility>
 
 LCF_WINDOW_EXPORT
@@ -23,20 +24,15 @@ enum class errc : int
     window_not_created,
     window_limit_reached,
     wrong_thread,
-    native_handle_unavailable,
-    cursor_capture_failed,
     unexpected_exception,
 };
 
 [[nodiscard]] LCF_WINDOW_API const std::error_category & error_category() noexcept;
 
-[[nodiscard]] inline std::error_code make_error_code(errc value) noexcept { return {std::to_underlying(value), error_category()}; }
+[[nodiscard]] inline std::error_code make_error_code(errc value) noexcept
+{ return {std::to_underlying(value), error_category()}; }
 
 } // namespace lcf::win
 
-namespace std {
-
 template <>
-struct is_error_code_enum<lcf::win::errc> : true_type {};
-
-} // namespace std
+struct std::is_error_code_enum<lcf::win::errc> : std::true_type {};

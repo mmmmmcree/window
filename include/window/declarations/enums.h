@@ -15,7 +15,6 @@ enum class BackendKind : std::uint8_t
     eUnknown = 0,
     eWin32,
     eXcb,
-    eXlib,
     eWayland,
     eCocoa,
 };
@@ -26,6 +25,16 @@ enum class WindowId : std::uint32_t
 };
 
 [[nodiscard]] constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
+
+enum class DisplayFlags : std::uint8_t
+{
+    eNone = 0x0u,
+    eNoCoalesceMouseMoves = 0x1u << 0,
+    eNoCoalesceResizes = 0x1u << 1,
+};
+
+template <>
+inline constexpr bool is_enum_flags_v<DisplayFlags> = true;
 
 enum class WindowFlags : std::uint32_t
 {

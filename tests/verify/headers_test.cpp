@@ -1,5 +1,3 @@
-#include "library_under_test.h"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -27,11 +25,31 @@
 #include <windows.h>
 #endif
 
+#include "library_under_test.h"
+
+#if !LCF_TEST_USE_MODULES
+    #include <window/error.h>
+    #include <window/utils/storage.h>
+#endif
+
 namespace lwin = lcf::win;
 namespace stdr = std::ranges;
 namespace stdv = std::views;
 
 namespace {
+
+template <typename Target, typename... Args>
+concept can_query_storage = requires(Args... args) { lwin::storage_requirements_of<Target>(args...); };
+
+static_assert(not can_query_storage<lwin::Display> and not can_query_storage<lwin::TimedDisplay>);
+static_assert(not can_query_storage<lwin::Display, std::size_t> and not can_query_storage<lwin::TimedDisplay, std::size_t>);
+static_assert(not can_query_storage<char, lwin::DisplayOptions>);
+static_assert(can_query_storage<lwin::Display, lwin::DisplayOptions>);
+static_assert(can_query_storage<lwin::TimedDisplay, lwin::DisplayOptions>);
+static_assert(lwin::storage_requirements_of<char>(1024u).getSizeBytes() == 1024u);
+static_assert(lwin::storage_requirements_of<lwin::Event>().getSizeBytes() == sizeof(lwin::Event));
+static_assert(lwin::storage_requirements_of<std::uint64_t>(SIZE_MAX).getSizeBytes() == SIZE_MAX);
+static_assert((lwin::StorageRequirements {SIZE_MAX - 2u, 8u} + lwin::StorageRequirements {16u, 8u}).getSizeBytes() == SIZE_MAX);
 
 class CountingMemoryResource final : public std::pmr::memory_resource
 {
@@ -81,11 +99,11 @@ struct CountingLiveResizeObserver
 
 } // namespace
 
-TEST(PublicApi, VersionConceptsAndTrivialEvent)
+TEST(PublicApi, ConceptsStorageEventsAndOptions)
 {
-    EXPECT_EQ(lwin::version(), 1);
     static_assert(lwin::wakeable_c<lwin::Display>);
     static_assert(lwin::wakeable_c<lwin::TimedDisplay>);
+    static_assert(lwin::wakeable_c<lwin::AnyWakeableRef>);
     static_assert(lwin::event_type_c<lwin::Event>);
     static_assert(lwin::event_type_c<lwin::TimedEvent>);
     static_assert(lwin::event_source_c<lwin::Display>);
@@ -129,18 +147,32 @@ TEST(PublicApi, VersionConceptsAndTrivialEvent)
     static_assert(lwin::has_flags(flags, lwin::WindowFlags::eResizable));
     static_assert(lwin::has_flags(flags, lwin::WindowFlags::eHidden));
     static_assert(not lwin::has_flags(flags, lwin::WindowFlags::eBorderless));
+    static_assert(lwin::has_any_flags(flags, lwin::WindowFlags::eHidden | lwin::WindowFlags::eBorderless));
     static_assert(lwin::to_mouse_button_flag(lwin::MouseButton::eRight) == lwin::MouseButtonFlags::eRight);
     static_assert(lwin::DisplayOptions {}.getMaxWindows() == lwin::config::k_default_max_windows);
+    static_assert(lwin::DisplayOptions {}.getFlags() == lwin::DisplayFlags::eNone);
     static_assert(lwin::config::k_default_window_logical_size == lwin::LogicalSize {1280u, 720u});
+    static_assert(lwin::WindowOptions {}.setTitle("demo").getTitle() == "demo");
+    static_assert(not lwin::WindowOptions {}.setMinSize({100u, 100u}).clearMinSize().getMinSize().has_value());
+    static_assert(not lwin::WindowOptions {}.setMaxSize({800u, 600u}).clearMaxSize().getMaxSize().has_value());
+
+    constexpr lwin::TextInputEvent text_a {.m_utf8 = {'o', 'k', 'X'}, .m_length = 2u};
+    constexpr lwin::TextInputEvent text_b {.m_utf8 = {'o', 'k', 'Y'}, .m_length = 2u};
+    static_assert(text_a == text_b);
+    static_assert(lwin::Event {.m_window_id = static_cast<lwin::WindowId>(1u), .m_payload = text_a}
+        == lwin::Event {.m_window_id = static_cast<lwin::WindowId>(1u), .m_payload = text_b});
 
     EXPECT_TRUE(lwin::WindowOptions {}.getTitle().empty());
     EXPECT_EQ(lwin::WindowOptions {}.setTitle("demo").getTitle(), "demo");
     const lwin::DisplayOptions opts {};
     EXPECT_EQ(std::addressof(opts.getMemoryResource()), std::pmr::get_default_resource());
-    EXPECT_TRUE(opts.isCoalescingMouseMoves());
-    EXPECT_TRUE(opts.isCoalescingResizes());
-    EXPECT_LT(lwin::get_storage_requirements(opts).getSizeInBytes(), lwin::get_storage_requirements<lwin::TimedEvent>(opts).getSizeInBytes());
-    static_assert((lwin::StorageRequirements {16u, 8u} + lwin::StorageRequirements {4u, 0u}).getSizeInBytes() == 20u);
+    EXPECT_EQ(opts.getFlags(), lwin::DisplayFlags::eNone);
+    EXPECT_LT(
+        lwin::storage_requirements_of<lwin::Display>(opts).getSizeBytes(),
+        lwin::storage_requirements_of<lwin::TimedDisplay>(opts).getSizeBytes());
+    EXPECT_TRUE(lwin::storage_requirements_of<lwin::Display>(lwin::DisplayOptions {}.setMaxWindows(0u)).isEmpty());
+    EXPECT_TRUE(lwin::storage_requirements_of<lwin::TimedDisplay>(lwin::DisplayOptions {}.setEventQueueCapacity(0u)).isEmpty());
+    static_assert((lwin::StorageRequirements {16u, 8u} + lwin::StorageRequirements {4u, 0u}).getSizeBytes() == 20u);
     static_assert(lwin::StorageRequirements {}.isEmpty());
 
     CountingWakeable wake_probe {};
@@ -201,8 +233,13 @@ TEST(Error, CustomErrorCategoryAndCodes)
 
 TEST(Options, RejectsInvalidLimitsAndArguments)
 {
-    EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(0)).error(), lwin::errc::invalid_window_limit);
-    EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setEventQueueCapacity(0)).error(), lwin::errc::invalid_queue_capacity);
+    EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(0u)).error(), lwin::errc::invalid_window_limit);
+    EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setEventQueueCapacity(0u)).error(), lwin::errc::invalid_queue_capacity);
+    if constexpr (sizeof(std::size_t) > sizeof(std::uint32_t)) {
+        const auto too_large = static_cast<std::size_t>(UINT32_MAX) + 1u;
+        EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setMaxWindows(too_large)).error(), lwin::errc::invalid_window_limit);
+        EXPECT_EQ(lwin::make_display(lwin::DisplayOptions {}.setEventQueueCapacity(too_large)).error(), lwin::errc::invalid_queue_capacity);
+    }
 
 #if defined(_WIN32)
     auto disp_exp = lwin::make_display();
@@ -211,6 +248,9 @@ TEST(Options, RejectsInvalidLimitsAndArguments)
     EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setLogicalSize({0u, 100u})).error(), lwin::errc::invalid_argument);
     EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setSizeRatio(0.0f, 0.5f)).error(), lwin::errc::invalid_argument);
     EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setSizeRatio(1.2f, 0.5f)).error(), lwin::errc::invalid_argument);
+    EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setMinSize({0u, 100u})).error(), lwin::errc::invalid_argument);
+    EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setMaxSize({100u, 0u})).error(), lwin::errc::invalid_argument);
+    EXPECT_EQ(disp.createWindow(lwin::WindowOptions {}.setMinSize({400u, 300u}).setMaxSize({200u, 300u})).error(), lwin::errc::invalid_argument);
 #endif
 }
 
@@ -230,10 +270,10 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
 
     lwin::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(64);
-    const auto req = lwin::get_storage_requirements(options);
-    ASSERT_GT(req.getSizeInBytes(), 0u);
+    const auto req = lwin::storage_requirements_of<lwin::Display>(options);
+    ASSERT_GT(req.getSizeBytes(), 0u);
 
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    std::vector<std::byte> storage(req.getSizeBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingMemoryResource counting {pool};
     options.setMemoryResource(counting);
@@ -357,7 +397,7 @@ TEST(Win32, DedicatedWorkerThreadOwnsDisplayAndCrossThreadWakeWorks)
         const auto start = lwin::Display::clock_t::now();
         while (not stop_requested.load(std::memory_order_acquire)) {
             (void)disp.dispatchOsEvents();
-            if (disp.canWait()) { (void)disp.waitUntil(start + std::chrono::seconds(5)); }
+            if (disp.canWait()) { (void)disp.wait(); }
         }
         woke_up.store(lwin::Display::clock_t::now() - start < std::chrono::milliseconds(1500), std::memory_order_release);
         shared_window_p = nullptr;
@@ -389,10 +429,10 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     CountingWakeable wakeable {};
     CountingLiveResizeObserver live_resize {};
     lwin::DisplayOptions options;
-    options.setMaxWindows(2).setEventQueueCapacity(64).setCoalesceMouseMoves(true).setCoalesceResizes(true)
+    options.setMaxWindows(2).setEventQueueCapacity(64)
         .setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
-    const auto timed_req = lwin::get_storage_requirements<lwin::TimedEvent>(options);
-    std::vector<std::byte> timed_storage(timed_req.getSizeInBytes() + timed_req.getAlignment());
+    const auto timed_req = lwin::storage_requirements_of<lwin::TimedDisplay>(options);
+    std::vector<std::byte> timed_storage(timed_req.getSizeBytes() + timed_req.getAlignment());
     std::pmr::monotonic_buffer_resource timed_pool {timed_storage.data(), timed_storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(timed_pool);
 
@@ -425,9 +465,9 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
         return static_cast<LPARAM>(v);
     };
 
-    PostMessageW(hwnd, WM_KEYDOWN, 'W', make_key_lparam(0x11, false, false));
-    PostMessageW(hwnd, WM_KEYDOWN, 'W', make_key_lparam(0x11, false, true));
-    PostMessageW(hwnd, WM_KEYUP, 'W', static_cast<LPARAM>(static_cast<std::uint64_t>(make_key_lparam(0x11, false, true)) | (1ull << 31u)));
+    PostMessageW(hwnd, WM_KEYDOWN, 0, make_key_lparam(0x11, false, false));
+    PostMessageW(hwnd, WM_KEYDOWN, 0, make_key_lparam(0x11, false, true));
+    PostMessageW(hwnd, WM_KEYUP, 0, static_cast<LPARAM>(static_cast<std::uint64_t>(make_key_lparam(0x11, false, true)) | (1ull << 31u)));
     PostMessageW(hwnd, WM_CHAR, 'A', 0);
     PostMessageW(hwnd, WM_CHAR, '\r', 0);
     PostMessageW(hwnd, WM_CHAR, 0x4E2Du, 0);
@@ -498,8 +538,7 @@ TEST(Win32, SyntheticInputCoalescingTimestampsResizeObserverAndCloseEvent)
     EXPECT_TRUE(saw_w_down);
     EXPECT_TRUE(saw_w_repeat);
     EXPECT_TRUE(saw_w_up);
-    EXPECT_TRUE(typed_text.starts_with("A\xE4\xB8\xAD\xF0\x9F\x98\x80"));
-    EXPECT_EQ(typed_text.size(), std::string_view {"A\xE4\xB8\xAD\xF0\x9F\x98\x80"}.size() + 2u);
+    EXPECT_EQ(typed_text, "A\xE4\xB8\xAD\xF0\x9F\x98\x80");
     EXPECT_TRUE(saw_rshift);
     EXPECT_TRUE(saw_rctrl);
     EXPECT_EQ(mouse_move_count, 1);
@@ -637,6 +676,37 @@ TEST(Win32, PlatformOptionsRespectExistingDpiAndCoarseTimer)
     EXPECT_LT(lwin::Display::clock_t::now() - t0, std::chrono::milliseconds(500));
 }
 
+TEST(Win32, DisableCoalescingLongUtf8TitleAndWindowOutlivingDisplay)
+{
+    auto disp_exp = lwin::make_display(
+        lwin::DisplayOptions {}.setMaxWindows(2).setEventQueueCapacity(32).addFlags(lwin::DisplayFlags::eNoCoalesceMouseMoves));
+    ASSERT_TRUE(disp_exp.has_value());
+    auto disp = std::move(*disp_exp);
+
+    auto win_exp = disp.createWindow(lwin::WindowOptions {}.setLogicalSize({240u, 180u}).addFlags(lwin::WindowFlags::eHidden));
+    ASSERT_TRUE(win_exp.has_value());
+    auto win = std::move(*win_exp);
+    HWND hwnd = static_cast<HWND>(win.getNativeHandle().getHwnd());
+    ASSERT_NE(hwnd, nullptr);
+
+    PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(10, 10));
+    PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(20, 20));
+    PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(30, 30));
+    (void)disp.dispatchOsEvents();
+
+    std::size_t move_count = 0u;
+    for (const auto & ev : disp.drainEvents()) {
+        if (std::holds_alternative<lwin::PointerMoveEvent>(ev.getPayload())) { ++move_count; }
+    }
+    EXPECT_EQ(move_count, 3u);
+
+    // Destroy Display while Window handle is still alive: Window must safely invalidate.
+    disp = lwin::Display {};
+    EXPECT_FALSE(static_cast<bool>(win));
+    EXPECT_FALSE(win.getNativeHandle().isValid());
+    EXPECT_FALSE(static_cast<bool>(win.destroy()));
+}
+
 #elif defined(__linux__)
 
 TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
@@ -653,8 +723,8 @@ TEST(Linux, FixedPmrResourceZeroSteadyStateAllocationsAndOom)
 
     lwin::DisplayOptions options;
     options.setMaxWindows(4).setEventQueueCapacity(64);
-    const auto req = lwin::get_storage_requirements(options);
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    const auto req = lwin::storage_requirements_of<lwin::Display>(options);
+    std::vector<std::byte> storage(req.getSizeBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingMemoryResource counting {pool};
     options.setMemoryResource(counting);
@@ -785,8 +855,8 @@ TEST(Linux, CursorModeFullscreenResizeAndTimedEvents)
     CountingLiveResizeObserver live_resize {};
     lwin::DisplayOptions options;
     options.setMaxWindows(2).setEventQueueCapacity(64).setWakeTarget(wakeable).setLiveResizeObserver(live_resize);
-    const auto req = lwin::get_storage_requirements<lwin::TimedEvent>(options);
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment());
+    const auto req = lwin::storage_requirements_of<lwin::TimedDisplay>(options);
+    std::vector<std::byte> storage(req.getSizeBytes() + req.getAlignment());
     std::pmr::monotonic_buffer_resource pool {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 

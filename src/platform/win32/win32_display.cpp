@@ -1,6 +1,6 @@
 #include "platform/win32/win32_common.h"
 
-#include <window/core/error.h>
+#include <window/error.h>
 
 #include <algorithm>
 #include <array>
@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace lcf::win::details::platform {
@@ -189,20 +190,20 @@ bool has_pending_os_events(const PlatformDisplayStorage &) noexcept
     return PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE) != FALSE;
 }
 
-std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, clock_t::time_point deadline) noexcept
+std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept
 {
     auto & disp = display_of(storage);
     if (host.takeWakePending() or has_pending_os_events(storage)) { return {}; }
     // MWMO_INPUTAVAILABLE prevents hanging when a message arrived after the last PeekMessageW.
-    if (deadline == clock_t::time_point::max()) {
+    if (not deadline) {
         MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         host.clearWakePending();
         return {};
     }
     const auto now = clock_t::now();
-    if (deadline <= now) { return {}; }
+    if (*deadline <= now) { return {}; }
     if (disp.m_waitable_timer) {
-        const auto remaining_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - now).count();
+        const auto remaining_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(*deadline - now).count();
         LARGE_INTEGER due {};
         due.QuadPart = -std::max<LONGLONG>(1, (remaining_ns + 99) / 100);
         if (SetWaitableTimer(disp.m_waitable_timer, &due, 0, nullptr, nullptr, FALSE) != FALSE) {
@@ -213,7 +214,7 @@ std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, c
             return {};
         }
     }
-    const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+    const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - now).count();
     const DWORD timeout_ms = remaining_ms >= static_cast<long long>(INFINITE - 1u)
         ? (INFINITE - 1u) : static_cast<DWORD>(std::max<long long>(1, remaining_ms));
     MsgWaitForMultipleObjectsEx(0, nullptr, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);

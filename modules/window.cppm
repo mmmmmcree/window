@@ -1,19 +1,18 @@
 module;
 
-#include <window/window.h>
+#include <window/Display.h>
+#include <window/error.h>
+#include <window/utils/storage.h>
 
 export module lcf.window;
 
 export namespace lcf::win {
 
-using lcf::win::version;
-
 namespace config {
 using lcf::win::config::k_default_max_windows;
 using lcf::win::config::k_default_event_queue_capacity;
 using lcf::win::config::k_default_overflow_policy;
-using lcf::win::config::k_default_coalesce_mouse_moves;
-using lcf::win::config::k_default_coalesce_resizes;
+using lcf::win::config::k_default_display_flags;
 using lcf::win::config::k_default_window_logical_size;
 using lcf::win::config::k_default_window_flags;
 using lcf::win::config::k_default_cursor_mode;
@@ -37,12 +36,13 @@ using lcf::win::operator|=;
 using lcf::win::operator&=;
 using lcf::win::operator^=;
 using lcf::win::has_flags;
-using lcf::win::has_any_flag;
+using lcf::win::has_any_flags;
 
 // Enumerations
 using lcf::win::BackendKind;
 using lcf::win::WindowId;
 using lcf::win::is_valid;
+using lcf::win::DisplayFlags;
 using lcf::win::WindowFlags;
 using lcf::win::WindowMode;
 using lcf::win::CursorMode;
@@ -54,8 +54,9 @@ using lcf::win::MouseButtonFlags;
 using lcf::win::to_mouse_button_flag;
 using lcf::win::ScrollMode;
 
-// Core value structs
+// Value structs & storage utilities
 using lcf::win::StorageRequirements;
+using lcf::win::storage_requirements_of;
 using lcf::win::operator+;
 using lcf::win::PixelSize;
 using lcf::win::LogicalSize;
@@ -118,6 +119,5 @@ using lcf::win::BasicDisplay;
 using lcf::win::Display;
 using lcf::win::TimedDisplay;
 using lcf::win::make_display;
-using lcf::win::get_storage_requirements;
 
 } // namespace lcf::win
