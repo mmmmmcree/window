@@ -46,7 +46,10 @@ else()
     message(FATAL_ERROR "Unsupported platform for lcf::win.")
 endif()
 
+target_compile_options(${lib_target} PUBLIC
+    "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>"
+)
 target_compile_options(${lib_target} PRIVATE
-    "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4;/utf-8>"
+    "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4>"
     "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:-Wall;-Wextra>"
 )
