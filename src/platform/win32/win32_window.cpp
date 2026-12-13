@@ -137,6 +137,45 @@ void handle_raw_input(Win32WindowData & win, LPARAM lparam) noexcept
     }
 }
 
+// Filter synthetic Left-Control injected by Windows right before AltGr (Right-Alt).
+bool is_altgr_synthetic_ctrl(HWND hwnd, WPARAM wparam, bool extended) noexcept
+{
+    if (wparam != VK_CONTROL or extended) { return false; }
+    MSG next {};
+    const auto cur_time = static_cast<DWORD>(GetMessageTime());
+    if (not PeekMessageW(&next, hwnd, 0, 0, PM_NOREMOVE)) { return false; }
+    const bool is_key_msg = next.message == WM_KEYDOWN or next.message == WM_SYSKEYDOWN
+        or next.message == WM_KEYUP or next.message == WM_SYSKEYUP;
+    return is_key_msg and next.wParam == VK_MENU
+        and ((static_cast<std::uint64_t>(next.lParam) & (1ull << 24u)) != 0u)
+        and next.time == cur_time;
+}
+
+TextInputEvent encode_utf8_codepoint(char32_t cp) noexcept
+{
+    TextInputEvent ev {};
+    if (cp < 0x80u) {
+        ev.m_utf8[0] = static_cast<char>(cp);
+        ev.m_length = 1u;
+    } else if (cp < 0x800u) {
+        ev.m_utf8[0] = static_cast<char>(0xC0u | (cp >> 6u));
+        ev.m_utf8[1] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        ev.m_length = 2u;
+    } else if (cp < 0x10000u) {
+        ev.m_utf8[0] = static_cast<char>(0xE0u | (cp >> 12u));
+        ev.m_utf8[1] = static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
+        ev.m_utf8[2] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        ev.m_length = 3u;
+    } else if (cp <= 0x10FFFFu) {
+        ev.m_utf8[0] = static_cast<char>(0xF0u | (cp >> 18u));
+        ev.m_utf8[1] = static_cast<char>(0x80u | ((cp >> 12u) & 0x3Fu));
+        ev.m_utf8[2] = static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
+        ev.m_utf8[3] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        ev.m_length = 4u;
+    }
+    return ev;
+}
+
 } // namespace
 
 LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept
@@ -193,7 +232,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             }
         } return 0;
         case WM_MOVE: {
-            const Position pos {static_cast<std::int32_t>(static_cast<short>(LOWORD(lparam))), static_cast<std::int32_t>(static_cast<short>(HIWORD(lparam)))};
+            const Position pos {static_cast<std::int32_t>(GET_X_LPARAM(lparam)), static_cast<std::int32_t>(GET_Y_LPARAM(lparam))};
             if (pos != win.m_state.m_position) {
                 win.m_state.m_position = pos;
                 publish_state(win);
@@ -267,18 +306,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             const bool pressed = (msg == WM_KEYDOWN or msg == WM_SYSKEYDOWN);
             const bool repeat = pressed and ((static_cast<std::uint64_t>(lparam) & (1ull << 30u)) != 0u);
             const bool extended = (static_cast<std::uint64_t>(lparam) & (1ull << 24u)) != 0u;
-            // Filter synthetic Left-Control injected by Windows right before AltGr (Right-Alt).
-            if (wparam == VK_CONTROL and not extended) {
-                MSG next {};
-                const auto cur_time = static_cast<DWORD>(GetMessageTime());
-                if (PeekMessageW(&next, hwnd, 0, 0, PM_NOREMOVE)
-                    and (next.message == WM_KEYDOWN or next.message == WM_SYSKEYDOWN or next.message == WM_KEYUP or next.message == WM_SYSKEYUP)
-                    and next.wParam == VK_MENU
-                    and ((static_cast<std::uint64_t>(next.lParam) & (1ull << 24u)) != 0u)
-                    and next.time == cur_time) {
-                    return 0;
-                }
-            }
+            if (is_altgr_synthetic_ctrl(hwnd, wparam, extended)) { return 0; }
             std::uint32_t native_scancode = 0;
             KeyCode key = translate_scancode(wparam, lparam, native_scancode);
             if (key == KeyCode::eUnknown and wparam == VK_SHIFT) {
@@ -313,27 +341,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 if (unit < 0x20u or unit == 0x7Fu) { return 0; }
                 cp = static_cast<char32_t>(unit);
             }
-            TextInputEvent ev {};
-            if (cp < 0x80u) {
-                ev.m_utf8[0] = static_cast<char>(cp);
-                ev.m_length = 1u;
-            } else if (cp < 0x800u) {
-                ev.m_utf8[0] = static_cast<char>(0xC0u | (cp >> 6u));
-                ev.m_utf8[1] = static_cast<char>(0x80u | (cp & 0x3Fu));
-                ev.m_length = 2u;
-            } else if (cp < 0x10000u) {
-                ev.m_utf8[0] = static_cast<char>(0xE0u | (cp >> 12u));
-                ev.m_utf8[1] = static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
-                ev.m_utf8[2] = static_cast<char>(0x80u | (cp & 0x3Fu));
-                ev.m_length = 3u;
-            } else if (cp <= 0x10FFFFu) {
-                ev.m_utf8[0] = static_cast<char>(0xF0u | (cp >> 18u));
-                ev.m_utf8[1] = static_cast<char>(0x80u | ((cp >> 12u) & 0x3Fu));
-                ev.m_utf8[2] = static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
-                ev.m_utf8[3] = static_cast<char>(0x80u | (cp & 0x3Fu));
-                ev.m_length = 4u;
-            }
-            if (ev.m_length > 0u) { emit_event(win, ev); }
+            if (const auto ev = encode_utf8_codepoint(cp); ev.m_length > 0u) { emit_event(win, ev); }
         } return 0;
         case WM_INPUT: { handle_raw_input(win, lparam); } return DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_MOUSEMOVE: {
@@ -378,7 +386,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             win.m_state.m_visible = (wparam != FALSE);
             publish_state(win);
             sync_cursor_capture(win);
-        } return 0;
+        } break;
         case WM_DESTROY: {
             if (win.m_clip_active) { ClipCursor(nullptr); win.m_clip_active = false; }
             if (win.m_raw_input_active) { set_raw_mouse_enabled(win, false); }
@@ -408,7 +416,6 @@ std::error_code window_create(
     win->m_slot_index = slot_index;
     win->m_resizable = has_flags(options.getFlags(), WindowFlags::eResizable);
     win->m_borderless = has_flags(options.getFlags(), WindowFlags::eBorderless);
-    win->m_high_dpi = has_flags(options.getFlags(), WindowFlags::eHighDpi);
     win->m_suppress_events = true;
     if (const auto min_sz = options.getMinSize()) { win->m_min_size = *min_sz; win->m_has_min_size = true; }
     if (const auto max_sz = options.getMaxSize()) { win->m_max_size = *max_sz; win->m_has_max_size = true; }
@@ -460,10 +467,11 @@ std::error_code window_create(
     const float actual_scale = static_cast<float>(query_window_dpi(disp, hwnd)) / 96.0f;
     win->m_state.m_scale = {actual_scale, actual_scale};
     refresh_client_geometry(*win);
-    if (has_flags(options.getFlags(), WindowFlags::eFullscreen)) { (void)window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
+    const bool want_fullscreen = has_flags(options.getFlags(), WindowFlags::eFullscreen);
+    if (want_fullscreen) { (void)window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
     if (not has_flags(options.getFlags(), WindowFlags::eHidden)) {
         const int show_cmd = has_flags(options.getFlags(), WindowFlags::eMinimized) ? SW_SHOWMINIMIZED
-            : (has_flags(options.getFlags(), WindowFlags::eMaximized) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+            : ((not want_fullscreen and has_flags(options.getFlags(), WindowFlags::eMaximized)) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
         ShowWindow(hwnd, show_cmd);
         win->m_state.m_visible = true;
         win->m_state.m_focused = (GetForegroundWindow() == hwnd);
@@ -584,7 +592,12 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
         const DWORD style = compute_windowed_style(win.m_resizable, win.m_borderless) | (win.m_state.m_visible ? WS_VISIBLE : 0u);
         SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
         SetWindowLongPtrW(win.m_hwnd, GWL_EXSTYLE, static_cast<LONG_PTR>(win.m_saved_ex_style));
-        if (win.m_has_saved_placement) { SetWindowPlacement(win.m_hwnd, &win.m_saved_placement); }
+        if (win.m_has_saved_placement) {
+            WINDOWPLACEMENT restored = win.m_saved_placement;
+            if (not win.m_state.m_visible) { restored.showCmd = SW_HIDE; }
+            else if (restored.showCmd == SW_HIDE) { restored.showCmd = SW_SHOWNORMAL; }
+            SetWindowPlacement(win.m_hwnd, &restored);
+        }
         SetWindowPos(win.m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         win.m_state.m_fullscreen = false;
     }
@@ -594,16 +607,24 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
     return {};
 }
 
+namespace {
+
+void apply_windowed_style(Win32WindowData & win) noexcept
+{
+    if (win.m_state.m_fullscreen) { return; }
+    const DWORD style = compute_windowed_style(win.m_resizable, win.m_borderless) | (win.m_state.m_visible ? WS_VISIBLE : 0u);
+    SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
+    SetWindowPos(win.m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+}
+
+} // namespace
+
 std::error_code window_set_resizable(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, bool resizable) noexcept
 {
     auto & win = window_of(win_storage);
     if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
     win.m_resizable = resizable;
-    if (not win.m_state.m_fullscreen) {
-        const DWORD style = compute_windowed_style(win.m_resizable, win.m_borderless) | (win.m_state.m_visible ? WS_VISIBLE : 0u);
-        SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
-        SetWindowPos(win.m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    }
+    apply_windowed_style(win);
     return {};
 }
 
@@ -612,11 +633,7 @@ std::error_code window_set_borderless(PlatformDisplayStorage &, PlatformWindowSt
     auto & win = window_of(win_storage);
     if (not win.m_hwnd) { return make_error_code(errc::window_not_created); }
     win.m_borderless = borderless;
-    if (not win.m_state.m_fullscreen) {
-        const DWORD style = compute_windowed_style(win.m_resizable, win.m_borderless) | (win.m_state.m_visible ? WS_VISIBLE : 0u);
-        SetWindowLongPtrW(win.m_hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
-        SetWindowPos(win.m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    }
+    apply_windowed_style(win);
     return {};
 }
 

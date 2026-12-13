@@ -329,7 +329,9 @@ TEST(Win32, DisplayQueriesAndMultiWindowSlotRecycling)
     const std::size_t count = disp.getDisplayCount();
     EXPECT_GE(count, 1u);
     EXPECT_TRUE(disp.getDisplay(0).has_value());
-    EXPECT_FALSE(disp.getDisplay(count + 5).has_value());
+    const auto oob_display = disp.getDisplay(count + 5);
+    ASSERT_FALSE(oob_display.has_value());
+    EXPECT_EQ(oob_display.error(), lwin::errc::invalid_argument);
 
     std::array<lwin::DisplayInfo, 16> monitors_buf {};
     const auto monitors = disp.queryDisplays(monitors_buf);
@@ -699,6 +701,28 @@ TEST(Win32, DisableCoalescingLongUtf8TitleAndWindowOutlivingDisplay)
         if (std::holds_alternative<lwin::PointerMoveEvent>(ev.getPayload())) { ++move_count; }
     }
     EXPECT_EQ(move_count, 3u);
+
+    std::string long_cjk_title;
+    long_cjk_title.reserve(600u * 3u);
+    for (int i = 0; i < 600; ++i) { long_cjk_title.append("\xE4\xB8\xAD"); }
+    EXPECT_FALSE(static_cast<bool>(win.setTitle(long_cjk_title)));
+    std::array<wchar_t, 520> actual_title {};
+    const int title_len = GetWindowTextW(hwnd, actual_title.data(), static_cast<int>(actual_title.size()));
+    EXPECT_EQ(title_len, 511);
+    EXPECT_EQ(actual_title[0], L'\u4E2D');
+    EXPECT_EQ(actual_title[510], L'\u4E2D');
+
+    // Window created fullscreen must remain visible after exiting fullscreen.
+    auto fs_exp = disp.createWindow(
+        lwin::WindowOptions {}.setLogicalSize({320u, 200u}).addFlags(lwin::WindowFlags::eFullscreen));
+    ASSERT_TRUE(fs_exp.has_value());
+    EXPECT_TRUE(fs_exp->isFullscreen());
+    EXPECT_TRUE(fs_exp->isVisible());
+    EXPECT_FALSE(static_cast<bool>(fs_exp->setWindowMode(lwin::WindowMode::eWindowed)));
+    EXPECT_FALSE(fs_exp->isFullscreen());
+    EXPECT_TRUE(fs_exp->isVisible());
+    EXPECT_NE(IsWindowVisible(static_cast<HWND>(fs_exp->getNativeHandle().getHwnd())), FALSE);
+    EXPECT_FALSE(static_cast<bool>(fs_exp->destroy()));
 
     // Destroy Display while Window handle is still alive: Window must safely invalidate.
     disp = lwin::Display {};

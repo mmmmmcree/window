@@ -61,7 +61,6 @@ struct Win32WindowData
     bool m_has_max_size = false;
     bool m_resizable = true;
     bool m_borderless = false;
-    bool m_high_dpi = true;
     MouseButtonFlags m_mouse_buttons = MouseButtonFlags::eNone;
     float m_last_mouse_x = 0.0f;
     float m_last_mouse_y = 0.0f;
@@ -162,13 +161,37 @@ inline std::uint32_t scale_pixel_to_logical(std::uint32_t pixel, float scale) no
 
 inline std::size_t utf8_to_utf16(std::string_view utf8, wchar_t * dst, std::size_t dst_cap) noexcept
 {
-    if (dst_cap == 0) { return 0; }
-    if (utf8.empty()) { dst[0] = L'\0'; return 0; }
-    const int src_len = utf8.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())
-        ? std::numeric_limits<int>::max() : static_cast<int>(utf8.size());
-    const int written = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), src_len, dst, static_cast<int>(dst_cap - 1u));
+    if (dst_cap == 0u) { return 0u; }
+    if (utf8.empty()) { dst[0] = L'\0'; return 0u; }
+    const int max_dst = static_cast<int>(std::min<std::size_t>(dst_cap - 1u, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+    const std::size_t initial_len = std::min<std::size_t>(utf8.size(), static_cast<std::size_t>(std::numeric_limits<int>::max()));
+    const auto try_convert = [&](std::size_t byte_len) noexcept -> int {
+        if (byte_len == 0u) { return 0; }
+        return MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(byte_len), dst, max_dst);
+    };
+    int written = try_convert(initial_len);
+    if (written <= 0 and GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
+        const auto clamp_boundary = [&](std::size_t pos) noexcept {
+            while (pos > 0u and pos < initial_len and (static_cast<unsigned char>(utf8[pos]) & 0xC0u) == 0x80u) { --pos; }
+            return pos;
+        };
+        std::size_t lo = 0u;
+        std::size_t hi = clamp_boundary(std::min<std::size_t>(initial_len, static_cast<std::size_t>(max_dst) * 4u));
+        while (lo < hi) {
+            std::size_t mid = clamp_boundary(lo + (hi - lo + 1u) / 2u);
+            if (mid == lo) {
+                mid = lo + 1u;
+                while (mid < hi and (static_cast<unsigned char>(utf8[mid]) & 0xC0u) == 0x80u) { ++mid; }
+            }
+            if (try_convert(mid) > 0) { lo = mid; }
+            else { hi = clamp_boundary(mid - 1u); }
+        }
+        written = try_convert(lo);
+        dst[written > 0 ? written : 0] = L'\0';
+        return written > 0 ? static_cast<std::size_t>(written) : 0u;
+    }
     if (written <= 0) {
-        const auto prefix = utf8.substr(0, dst_cap - 1u);
+        const auto prefix = utf8.substr(0u, static_cast<std::size_t>(max_dst));
         stdr::transform(prefix, dst, [](char c) noexcept {
             const auto uc = static_cast<unsigned char>(c);
             return uc < 0x80u ? static_cast<wchar_t>(uc) : L'?';

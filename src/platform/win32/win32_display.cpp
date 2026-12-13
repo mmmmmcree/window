@@ -6,8 +6,10 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <cstdio>
+#include <format>
+#include <iterator>
 #include <memory>
+#include <new>
 #include <optional>
 #include <span>
 
@@ -19,22 +21,22 @@ namespace {
 
 std::atomic<std::uint64_t> s_class_sequence {1};
 
+template <typename Fn>
+Fn load_proc(HMODULE module, const char * name) noexcept
+{
+    return module ? reinterpret_cast<Fn>(reinterpret_cast<void *>(GetProcAddress(module, name))) : nullptr;
+}
+
 void enable_process_dpi_awareness(HMODULE shcore_dll) noexcept
 {
     static std::atomic<bool> s_configured {false};
     if (s_configured.exchange(true, std::memory_order_acq_rel)) { return; }
-    if (const HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
-        const auto set_ctx = reinterpret_cast<SetProcessDpiAwarenessContextFn>(
-            reinterpret_cast<void *>(GetProcAddress(user32, "SetProcessDpiAwarenessContext")));
-        // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4
-        if (set_ctx and set_ctx(reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(-4)))) { return; }
-    }
-    if (shcore_dll) {
-        const auto set_awareness = reinterpret_cast<SetProcessDpiAwarenessFn>(
-            reinterpret_cast<void *>(GetProcAddress(shcore_dll, "SetProcessDpiAwareness")));
-        // PROCESS_PER_MONITOR_DPI_AWARE = 2
-        if (set_awareness and SUCCEEDED(set_awareness(2))) { return; }
-    }
+    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4
+    if (const auto set_ctx = load_proc<SetProcessDpiAwarenessContextFn>(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");
+        set_ctx and set_ctx(reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(-4)))) { return; }
+    // PROCESS_PER_MONITOR_DPI_AWARE = 2
+    if (const auto set_awareness = load_proc<SetProcessDpiAwarenessFn>(shcore_dll, "SetProcessDpiAwareness");
+        set_awareness and SUCCEEDED(set_awareness(2))) { return; }
     SetProcessDPIAware();
 }
 
@@ -89,24 +91,29 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
         enable_process_dpi_awareness(disp->m_shcore_dll);
     }
 
-    if (const HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
-        disp->m_get_dpi_for_window = reinterpret_cast<GetDpiForWindowFn>(reinterpret_cast<void *>(GetProcAddress(user32, "GetDpiForWindow")));
-        disp->m_adjust_window_rect_for_dpi = reinterpret_cast<AdjustWindowRectExForDpiFn>(reinterpret_cast<void *>(GetProcAddress(user32, "AdjustWindowRectExForDpi")));
-    }
-    if (disp->m_shcore_dll) {
-        disp->m_get_dpi_for_monitor = reinterpret_cast<GetDpiForMonitorFn>(reinterpret_cast<void *>(GetProcAddress(disp->m_shcore_dll, "GetDpiForMonitor")));
-    }
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    disp->m_get_dpi_for_window = load_proc<GetDpiForWindowFn>(user32, "GetDpiForWindow");
+    disp->m_adjust_window_rect_for_dpi = load_proc<AdjustWindowRectExForDpiFn>(user32, "AdjustWindowRectExForDpi");
+    disp->m_get_dpi_for_monitor = load_proc<GetDpiForMonitorFn>(disp->m_shcore_dll, "GetDpiForMonitor");
     if (options.isUsingHighResolutionTimer()) {
-        if (const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll")) {
-            if (const auto create_timer = reinterpret_cast<CreateWaitableTimerExWFn>(reinterpret_cast<void *>(GetProcAddress(kernel32, "CreateWaitableTimerExW")))) {
-                disp->m_waitable_timer = create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS);
-            }
+        if (const auto create_timer = load_proc<CreateWaitableTimerExWFn>(GetModuleHandleW(L"kernel32.dll"), "CreateWaitableTimerExW")) {
+            disp->m_waitable_timer = create_timer(nullptr, nullptr, k_create_waitable_timer_high_resolution, TIMER_ALL_ACCESS);
         }
     }
 
+    const auto fail = [&](errc code) noexcept {
+        display_shutdown(storage, host);
+        return make_error_code(code);
+    };
+
     const std::uint64_t seq = s_class_sequence.fetch_add(1u, std::memory_order_relaxed);
-    std::swprintf(disp->m_class_name.data(), disp->m_class_name.size(), L"LCFWin_%lu_%llu",
-        static_cast<unsigned long>(GetCurrentProcessId()), static_cast<unsigned long long>(seq));
+    try {
+        const auto result = std::format_to_n(
+            disp->m_class_name.data(), std::ssize(disp->m_class_name) - 1,
+            L"LCFWin_{}_{}", GetCurrentProcessId(), seq);
+        if (result.size >= std::ssize(disp->m_class_name)) { return fail(errc::platform_init_failed); }
+    } catch (const std::bad_alloc &) { return fail(errc::out_of_memory); }
+    catch (...) { return fail(errc::platform_init_failed); }
 
     WNDCLASSEXW wc {};
     wc.cbSize = sizeof(wc);
@@ -117,11 +124,11 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     wc.hbrBackground = nullptr;
     wc.lpszClassName = disp->m_class_name.data();
     disp->m_class_atom = RegisterClassExW(&wc);
-    if (disp->m_class_atom == 0) { display_shutdown(storage, host); return make_error_code(errc::platform_init_failed); }
+    if (disp->m_class_atom == 0) { return fail(errc::platform_init_failed); }
 
     // HWND_MESSAGE wake window survives Win32 modal loops where PostThreadMessageW is dropped.
     HWND wake_hwnd = CreateWindowExW(0, disp->m_class_name.data(), L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, disp->m_hinstance, nullptr);
-    if (not wake_hwnd) { display_shutdown(storage, host); return make_error_code(errc::platform_init_failed); }
+    if (not wake_hwnd) { return fail(errc::platform_init_failed); }
     disp->m_wake_hwnd.store(wake_hwnd, std::memory_order_release);
     disp->m_initialized = true;
     return {};
@@ -156,7 +163,7 @@ std::expected<DisplayInfo, std::error_code> get_display(const PlatformDisplaySto
 {
     MonitorEnumContext ctx {.m_display_p = &display_of(storage), .m_target_index = index};
     EnumDisplayMonitors(nullptr, nullptr, &monitor_enum_proc, reinterpret_cast<LPARAM>(&ctx));
-    if (not ctx.m_found) { return std::unexpected(make_error_code(errc::display_query_failed)); }
+    if (not ctx.m_found) { return std::unexpected(make_error_code(errc::invalid_argument)); }
     return ctx.m_result;
 }
 
