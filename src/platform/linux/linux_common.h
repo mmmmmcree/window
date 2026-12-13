@@ -3,16 +3,21 @@
 #include "platform/platform.h"
 
 #include <window/config/defaults.h>
+#include <window/utils/enum_flags.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <utility>
 
 #include <cerrno>
@@ -45,37 +50,40 @@ class WakeEventFd
 public:
     bool open() noexcept
     {
-        m_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-        return m_fd >= 0;
+        const int fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        m_fd.store(fd, std::memory_order_release);
+        return fd >= 0;
     }
 
     void close() noexcept
     {
-        if (m_fd >= 0) {
-            ::close(m_fd);
-            m_fd = -1;
+        if (const int fd = m_fd.exchange(-1, std::memory_order_acq_rel); fd >= 0) {
+            ::close(fd);
         }
     }
 
-    void signal() noexcept
+    void signal() const noexcept
     {
-        if (m_fd < 0) { return; }
+        const int fd = m_fd.load(std::memory_order_acquire);
+        if (fd < 0) { return; }
         const std::uint64_t one = 1u;
-        while (::write(m_fd, &one, sizeof(one)) < 0 and errno == EINTR) {}
+        while (::write(fd, &one, sizeof(one)) < 0 and errno == EINTR) {}
     }
 
-    void drain() noexcept
+    void drain() const noexcept
     {
-        if (m_fd < 0) { return; }
+        const int fd = m_fd.load(std::memory_order_acquire);
+        if (fd < 0) { return; }
         std::uint64_t val = 0;
-        while (::read(m_fd, &val, sizeof(val)) > 0 or errno == EINTR) {
-            if (errno == EINTR) { errno = 0; continue; }
+        while (true) {
+            const ssize_t count = ::read(fd, &val, sizeof(val));
+            if (count == 0 or (count < 0 and errno != EINTR)) { break; }
         }
     }
 
-    int getFd() const noexcept { return m_fd; }
+    [[nodiscard]] int getFd() const noexcept { return m_fd.load(std::memory_order_acquire); }
 private:
-    int m_fd = -1;
+    std::atomic<int> m_fd {-1};
 };
 
 inline int compute_poll_timeout_ms(std::optional<clock_t::time_point> deadline) noexcept
@@ -88,6 +96,17 @@ inline int compute_poll_timeout_ms(std::optional<clock_t::time_point> deadline) 
     return static_cast<int>(std::min<std::int64_t>(ms, std::numeric_limits<int>::max()));
 }
 
+inline void copy_utf8_truncated(std::string_view src, std::span<char> dst) noexcept
+{
+    if (dst.empty()) { return; }
+    std::size_t n = std::min(src.size(), dst.size() - 1u);
+    if (n < src.size()) {
+        while (n > 0u and (static_cast<unsigned char>(src[n]) & 0xC0u) == 0x80u) { --n; }
+    }
+    if (n > 0u) { std::memcpy(dst.data(), src.data(), n); }
+    dst[n] = '\0';
+}
+
 inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) noexcept
 {
     return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(logical) * static_cast<double>(scale))));
@@ -95,6 +114,7 @@ inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) 
 
 inline std::uint32_t scale_pixel_to_logical(std::uint32_t pixel, float scale) noexcept
 {
+    if (pixel == 0u) { return 0u; }
     const double s = scale > 0.0f ? static_cast<double>(scale) : 1.0;
     return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(pixel) / s)));
 }
@@ -128,7 +148,7 @@ inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, c
 
 constexpr char key_code_to_ascii(KeyCode key, KeyModFlags mods) noexcept
 {
-    if (has_flags(mods, KeyModFlags::eControl) or has_flags(mods, KeyModFlags::eAlt) or has_flags(mods, KeyModFlags::eSuper)) { return '\0'; }
+    if (has_any_flags(mods, KeyModFlags::eControl | KeyModFlags::eAlt | KeyModFlags::eSuper)) { return '\0'; }
     const bool shift = has_flags(mods, KeyModFlags::eShift);
     const bool caps = has_flags(mods, KeyModFlags::eCapsLock);
     const auto u = std::to_underlying(key);
@@ -165,6 +185,16 @@ constexpr char key_code_to_ascii(KeyCode key, KeyModFlags mods) noexcept
         case KeyCode::eKpEqual: { return '='; }
         default: { return '\0'; }
     }
+}
+
+inline void emit_ascii_text(DisplayHost host, WindowId id, KeyCode key, KeyModFlags mods) noexcept
+{
+    const char ch = key_code_to_ascii(key, mods);
+    if (ch == '\0' or not host) { return; }
+    TextInputEvent ev {};
+    ev.m_utf8[0] = ch;
+    ev.m_length = 1u;
+    host.pushEvent(Event {.m_window_id = id, .m_payload = ev});
 }
 
 } // namespace lcf::win::details::platform::linux_detail

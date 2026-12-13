@@ -102,7 +102,9 @@ struct XcbWindowData
 };
 
 static_assert(sizeof(XcbDisplayData) <= linux_detail::k_linux_backend_storage_bytes);
+static_assert(alignof(XcbDisplayData) <= alignof(LinuxDisplayStorage));
 static_assert(sizeof(XcbWindowData) <= sizeof(PlatformWindowStorage));
+static_assert(alignof(XcbWindowData) <= alignof(PlatformWindowStorage));
 
 XcbDisplayData & as_disp(LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<XcbDisplayData *>(s.m_backend_storage)); }
 const XcbDisplayData & as_disp(const LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<const XcbDisplayData *>(s.m_backend_storage)); }
@@ -156,6 +158,60 @@ float mode_refresh_hz(const xcb_randr_mode_info_t & mode) noexcept
     return static_cast<float>(static_cast<double>(mode.dot_clock) / denom);
 }
 
+std::size_t enumerate_randr_displays(
+    const XcbDisplayData & d, std::span<DisplayInfo> out,
+    bool has_workarea, Position work_origin, PixelSize work_size, ContentScale scale) noexcept
+{
+    if (not d.m_api_p->m_has_randr) { return 0u; }
+    const auto res_cookie = d.m_api_p->randr_get_screen_resources_current(d.m_connection, d.m_screen->root);
+    const XcbPtr<xcb_randr_get_screen_resources_current_reply_t> res {
+        d.m_api_p->randr_get_screen_resources_current_reply(d.m_connection, res_cookie, nullptr)};
+    if (not res) { return 0u; }
+
+    const auto prim_cookie = d.m_api_p->randr_get_output_primary(d.m_connection, d.m_screen->root);
+    const XcbPtr<xcb_randr_get_output_primary_reply_t> prim {
+        d.m_api_p->randr_get_output_primary_reply(d.m_connection, prim_cookie, nullptr)};
+    const xcb_randr_output_t primary_output = prim ? prim->output : k_xcb_none;
+
+    const auto * outputs = d.m_api_p->randr_get_screen_resources_current_outputs(res.get());
+    const int output_count = d.m_api_p->randr_get_screen_resources_current_outputs_length(res.get());
+    const auto * modes = d.m_api_p->randr_get_screen_resources_current_modes(res.get());
+    const int mode_count = d.m_api_p->randr_get_screen_resources_current_modes_length(res.get());
+    const std::span<const xcb_randr_mode_info_t> mode_span {modes, mode_count > 0 ? static_cast<std::size_t>(mode_count) : 0u};
+
+    std::size_t total = 0u;
+    for (int i = 0; i < output_count; ++i) {
+        const auto oinfo_cookie = d.m_api_p->randr_get_output_info(d.m_connection, outputs[i], res->config_timestamp);
+        const XcbPtr<xcb_randr_get_output_info_reply_t> oinfo {
+            d.m_api_p->randr_get_output_info_reply(d.m_connection, oinfo_cookie, nullptr)};
+        if (not oinfo or oinfo->connection != k_xcb_randr_connection_connected or oinfo->crtc == k_xcb_none) { continue; }
+        const auto crtc_cookie = d.m_api_p->randr_get_crtc_info(d.m_connection, oinfo->crtc, res->config_timestamp);
+        const XcbPtr<xcb_randr_get_crtc_info_reply_t> crtc {
+            d.m_api_p->randr_get_crtc_info_reply(d.m_connection, crtc_cookie, nullptr)};
+        if (not crtc or crtc->width == 0u or crtc->height == 0u) { continue; }
+
+        if (total < out.size()) {
+            const auto mode_it = stdr::find_if(mode_span, [&](const auto & m) noexcept { return m.id == crtc->mode; });
+            const float hz = mode_it != mode_span.end() ? mode_refresh_hz(*mode_it) : 60.0f;
+            const bool is_prim = (primary_output != k_xcb_none) ? (outputs[i] == primary_output) : (total == 0u);
+            const Position origin {crtc->x, crtc->y};
+            const PixelSize px {crtc->width, crtc->height};
+            out[total] = DisplayInfo {
+                .m_id = static_cast<std::uint32_t>(total),
+                .m_origin = origin,
+                .m_pixel_size = px,
+                .m_work_origin = (is_prim and has_workarea) ? work_origin : origin,
+                .m_work_size = (is_prim and has_workarea) ? work_size : px,
+                .m_scale = scale,
+                .m_refresh_rate_hz = hz,
+                .m_is_primary = is_prim,
+            };
+        }
+        ++total;
+    }
+    return total;
+}
+
 std::size_t enumerate_displays(const XcbDisplayData & d, std::span<DisplayInfo> out) noexcept
 {
     if (not d.m_connection or not d.m_screen) { return 0u; }
@@ -164,56 +220,8 @@ std::size_t enumerate_displays(const XcbDisplayData & d, std::span<DisplayInfo> 
     const bool has_workarea = query_net_workarea(d, work_origin, work_size);
     const ContentScale scale {d.m_dpi_scale, d.m_dpi_scale};
 
-    if (d.m_api_p->m_has_randr) {
-        const auto res_cookie = d.m_api_p->randr_get_screen_resources_current(d.m_connection, d.m_screen->root);
-        const XcbPtr<xcb_randr_get_screen_resources_current_reply_t> res {
-            d.m_api_p->randr_get_screen_resources_current_reply(d.m_connection, res_cookie, nullptr)};
-        if (res) {
-            const auto prim_cookie = d.m_api_p->randr_get_output_primary(d.m_connection, d.m_screen->root);
-            const XcbPtr<xcb_randr_get_output_primary_reply_t> prim {
-                d.m_api_p->randr_get_output_primary_reply(d.m_connection, prim_cookie, nullptr)};
-            const xcb_randr_output_t primary_output = prim ? prim->output : k_xcb_none;
-
-            const auto * outputs = d.m_api_p->randr_get_screen_resources_current_outputs(res.get());
-            const int output_count = d.m_api_p->randr_get_screen_resources_current_outputs_length(res.get());
-            const auto * modes = d.m_api_p->randr_get_screen_resources_current_modes(res.get());
-            const int mode_count = d.m_api_p->randr_get_screen_resources_current_modes_length(res.get());
-            const std::span<const xcb_randr_mode_info_t> mode_span {modes, mode_count > 0 ? static_cast<std::size_t>(mode_count) : 0u};
-
-            std::size_t total = 0u;
-            for (int i = 0; i < output_count; ++i) {
-                const auto oinfo_cookie = d.m_api_p->randr_get_output_info(d.m_connection, outputs[i], res->config_timestamp);
-                const XcbPtr<xcb_randr_get_output_info_reply_t> oinfo {
-                    d.m_api_p->randr_get_output_info_reply(d.m_connection, oinfo_cookie, nullptr)};
-                if (not oinfo or oinfo->connection != k_xcb_randr_connection_connected or oinfo->crtc == k_xcb_none) { continue; }
-                const auto crtc_cookie = d.m_api_p->randr_get_crtc_info(d.m_connection, oinfo->crtc, res->config_timestamp);
-                const XcbPtr<xcb_randr_get_crtc_info_reply_t> crtc {
-                    d.m_api_p->randr_get_crtc_info_reply(d.m_connection, crtc_cookie, nullptr)};
-                if (not crtc or crtc->width == 0u or crtc->height == 0u) { continue; }
-
-                if (total < out.size()) {
-                    float hz = 60.0f;
-                    if (const auto it = stdr::find_if(mode_span, [&](const auto & m) noexcept { return m.id == crtc->mode; }); it != mode_span.end()) {
-                        hz = mode_refresh_hz(*it);
-                    }
-                    const bool is_prim = (primary_output != k_xcb_none) ? (outputs[i] == primary_output) : (total == 0u);
-                    const Position origin {crtc->x, crtc->y};
-                    const PixelSize px {crtc->width, crtc->height};
-                    out[total] = DisplayInfo {
-                        .m_id = static_cast<std::uint32_t>(total),
-                        .m_origin = origin,
-                        .m_pixel_size = px,
-                        .m_work_origin = (is_prim and has_workarea) ? work_origin : origin,
-                        .m_work_size = (is_prim and has_workarea) ? work_size : px,
-                        .m_scale = scale,
-                        .m_refresh_rate_hz = hz,
-                        .m_is_primary = is_prim,
-                    };
-                }
-                ++total;
-            }
-            if (total > 0u) { return total; }
-        }
+    if (const std::size_t total = enumerate_randr_displays(d, out, has_workarea, work_origin, work_size, scale); total > 0u) {
+        return total;
     }
 
     if (not out.empty()) {
@@ -465,12 +473,7 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
                 const KeyCode code = evdev_to_key_code(sc);
                 const KeyModFlags mods = translate_xcb_mods(kp.state);
                 emit_event(*win, KeyPressedEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
-                if (const char ch = linux_detail::key_code_to_ascii(code, mods); ch != '\0') {
-                    TextInputEvent tev {};
-                    tev.m_utf8[0] = ch;
-                    tev.m_length = 1u;
-                    emit_event(*win, tev);
-                }
+                linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
             }
         } break;
         case k_xcb_key_release: {
@@ -487,12 +490,7 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
                         const KeyCode code = evdev_to_key_code(sc);
                         const KeyModFlags mods = translate_xcb_mods(kr.state);
                         emit_event(*win, KeyRepeatEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
-                        if (const char ch = linux_detail::key_code_to_ascii(code, mods); ch != '\0') {
-                            TextInputEvent tev {};
-                            tev.m_utf8[0] = ch;
-                            tev.m_length = 1u;
-                            emit_event(*win, tev);
-                        }
+                        linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
                     }
                     break;
                 }
@@ -703,32 +701,23 @@ std::error_code display_init(LinuxDisplayStorage & storage, DisplayHost host) no
     const auto & api = load_xcb_api();
     if (not api.m_loaded) { return make_error_code(errc::platform_init_failed); }
 
-    auto * d = ::new (storage.m_backend_storage) XcbDisplayData {};
+    auto * d = std::construct_at(reinterpret_cast<XcbDisplayData *>(storage.m_backend_storage));
     d->m_api_p = &api;
     d->m_host = host;
-    if (not d->m_wake_event_fd.open()) {
-        d->~XcbDisplayData();
+    const auto fail = [&]() noexcept {
+        display_shutdown(storage, host);
         return make_error_code(errc::platform_init_failed);
-    }
+    };
+    if (not d->m_wake_event_fd.open()) { return fail(); }
 
     int screen_idx = 0;
     d->m_connection = api.connect(nullptr, &screen_idx);
-    if (not d->m_connection or api.connection_has_error(d->m_connection)) {
-        if (d->m_connection) { api.disconnect(d->m_connection); }
-        d->m_wake_event_fd.close();
-        d->~XcbDisplayData();
-        return make_error_code(errc::platform_init_failed);
-    }
+    if (not d->m_connection or api.connection_has_error(d->m_connection)) { return fail(); }
 
     auto iter = api.setup_roots_iterator(api.get_setup(d->m_connection));
     for (int i = 0; i < screen_idx and iter.rem > 0; ++i) { api.screen_next(&iter); }
     d->m_screen = iter.data;
-    if (not d->m_screen) {
-        api.disconnect(d->m_connection);
-        d->m_wake_event_fd.close();
-        d->~XcbDisplayData();
-        return make_error_code(errc::platform_init_failed);
-    }
+    if (not d->m_screen) { return fail(); }
 
     d->m_atom_utf8_string = intern_atom(api, d->m_connection, "UTF8_STRING");
     d->m_atom_wm_protocols = intern_atom(api, d->m_connection, "WM_PROTOCOLS");
@@ -792,7 +781,7 @@ void display_shutdown(LinuxDisplayStorage & storage, DisplayHost) noexcept
         d.m_connection = nullptr;
     }
     d.m_wake_event_fd.close();
-    d.~XcbDisplayData();
+    std::destroy_at(&d);
 }
 
 std::expected<DisplayInfo, std::error_code> get_primary_display(const LinuxDisplayStorage & storage) noexcept
@@ -858,9 +847,11 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std:
         {.fd = d.m_api_p->get_file_descriptor(d.m_connection), .events = POLLIN, .revents = 0},
         {.fd = d.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
     }};
-    const int timeout_ms = compute_poll_timeout_ms(deadline);
     int ret = 0;
-    do { ret = ::poll(fds.data(), fds.size(), timeout_ms); } while (ret < 0 and errno == EINTR);
+    do {
+        const int timeout_ms = compute_poll_timeout_ms(deadline);
+        ret = ::poll(fds.data(), fds.size(), timeout_ms);
+    } while (ret < 0 and errno == EINTR);
     if (ret < 0) { return make_error_code(errc::platform_init_failed); }
     if (fds[1].revents & POLLIN) {
         d.m_wake_event_fd.drain();
@@ -918,7 +909,7 @@ std::error_code window_create(
         static_cast<std::uint16_t>(pixel_size.m_width), static_cast<std::uint16_t>(pixel_size.m_height),
         0u, k_xcb_window_class_input_output, d.m_screen->root_visual, value_mask, value_list.data());
 
-    auto * win = ::new (win_storage.m_bytes) XcbWindowData {};
+    auto * win = std::construct_at(reinterpret_cast<XcbWindowData *>(win_storage.m_bytes));
     win->m_native_window = xwin;
     win->m_host = host;
     win->m_slot_index = slot_index;
@@ -995,7 +986,7 @@ void window_destroy(LinuxDisplayStorage & display, PlatformWindowStorage & win_s
         d.m_api_p->flush(d.m_connection);
         win.m_native_window = k_xcb_none;
     }
-    win.~XcbWindowData();
+    std::destroy_at(&win);
 }
 
 std::error_code window_show(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
@@ -1063,17 +1054,17 @@ std::error_code window_set_logical_size(LinuxDisplayStorage & display, PlatformW
     auto & win = as_win(win_storage);
     if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_created); }
     const PixelSize px {scale_logical_to_pixel(size.m_width, d.m_dpi_scale), scale_logical_to_pixel(size.m_height, d.m_dpi_scale)};
+    const bool size_changed = (px != win.m_state.m_pixel_size) or (size != win.m_state.m_logical_size);
     const std::array<std::uint32_t, 2> vals {px.m_width, px.m_height};
     d.m_api_p->configure_window(d.m_connection, win.m_native_window, k_xcb_config_window_width | k_xcb_config_window_height, vals.data());
-    if (not win.m_resizable) {
-        win.m_state.m_pixel_size = px;
-        apply_size_hints(d, win);
-    }
-    d.m_api_p->flush(d.m_connection);
-    if (px != win.m_state.m_pixel_size) {
+    if (size_changed) {
         win.m_state.m_pixel_size = px;
         win.m_state.m_logical_size = size;
         ++win.m_state.m_resize_epoch;
+    }
+    if (not win.m_resizable) { apply_size_hints(d, win); }
+    d.m_api_p->flush(d.m_connection);
+    if (size_changed) {
         publish_state(win);
         const ResizeEvent rev {.m_pixel_size = px, .m_logical_size = size, .m_epoch = win.m_state.m_resize_epoch};
         emit_event(win, rev);

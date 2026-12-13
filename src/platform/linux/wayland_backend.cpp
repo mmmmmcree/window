@@ -9,11 +9,11 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <optional>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
 
 #include <cerrno>
@@ -130,7 +130,9 @@ struct WaylandWindowData
 };
 
 static_assert(sizeof(WaylandDisplayData) <= linux_detail::k_linux_backend_storage_bytes);
+static_assert(alignof(WaylandDisplayData) <= alignof(LinuxDisplayStorage));
 static_assert(sizeof(WaylandWindowData) <= sizeof(PlatformWindowStorage));
+static_assert(alignof(WaylandWindowData) <= alignof(PlatformWindowStorage));
 
 WaylandDisplayData & as_disp(LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<WaylandDisplayData *>(s.m_backend_storage)); }
 const WaylandDisplayData & as_disp(const LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<const WaylandDisplayData *>(s.m_backend_storage)); }
@@ -148,11 +150,26 @@ void add_listener(const WaylandApi & api, void * proxy, const Listener & listene
         data);
 }
 
-void destroy_proxy_opcode0(const WaylandApi & api, void * proxy) noexcept
+template <typename Proxy>
+void destroy_proxy_opcode0(const WaylandApi & api, Proxy * & proxy) noexcept
 {
     if (not proxy) { return; }
-    auto * p = reinterpret_cast<wl_proxy *>(proxy);
+    auto * p = as_proxy(proxy);
     (void)api.proxy_marshal_flags(p, 0u, nullptr, api.proxy_get_version(p), k_wl_marshal_flag_destroy);
+    proxy = nullptr;
+}
+
+template <typename Proxy>
+void destroy_versioned_proxy(const WaylandApi & api, Proxy * & proxy, std::uint32_t min_ver, std::uint32_t opcode = 0u) noexcept
+{
+    if (not proxy) { return; }
+    auto * p = as_proxy(proxy);
+    if (const auto ver = api.proxy_get_version(p); ver >= min_ver) {
+        (void)api.proxy_marshal_flags(p, opcode, nullptr, ver, k_wl_marshal_flag_destroy);
+    } else {
+        api.proxy_destroy(p);
+    }
+    proxy = nullptr;
 }
 
 WaylandWindowData * find_window_by_slot(WaylandDisplayData & d, std::uint32_t slot, WindowId id) noexcept
@@ -247,9 +264,9 @@ const zwp_confined_pointer_v1_listener k_confined_ptr_listener {on_confined_noop
 
 void destroy_pointer_constraints(WaylandDisplayData & d, WaylandWindowData & win) noexcept
 {
-    if (win.m_relative_pointer) { destroy_proxy_opcode0(*d.m_api_p, win.m_relative_pointer); win.m_relative_pointer = nullptr; }
-    if (win.m_locked_pointer) { destroy_proxy_opcode0(*d.m_api_p, win.m_locked_pointer); win.m_locked_pointer = nullptr; }
-    if (win.m_confined_pointer) { destroy_proxy_opcode0(*d.m_api_p, win.m_confined_pointer); win.m_confined_pointer = nullptr; }
+    destroy_proxy_opcode0(*d.m_api_p, win.m_relative_pointer);
+    destroy_proxy_opcode0(*d.m_api_p, win.m_locked_pointer);
+    destroy_proxy_opcode0(*d.m_api_p, win.m_confined_pointer);
 }
 
 void sync_cursor_capture(WaylandDisplayData & d, WaylandWindowData & win) noexcept
@@ -496,12 +513,7 @@ void on_keyboard_key(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, s
     if (not win) { return; }
     if (pressed) {
         emit_event(*win, KeyPressedEvent {.m_native_scancode = key, .m_key = code, .m_mods = d.m_mods});
-        if (const char ch = linux_detail::key_code_to_ascii(code, d.m_mods); ch != '\0') {
-            TextInputEvent tev {};
-            tev.m_utf8[0] = ch;
-            tev.m_length = 1u;
-            emit_event(*win, tev);
-        }
+        linux_detail::emit_ascii_text(win->m_host, win->m_id, code, d.m_mods);
         if (d.m_repeat_rate > 0 and key_code_to_mod_flag(code) == KeyModFlags::eNone) {
             d.m_has_repeat = true;
             d.m_repeat_scancode = key;
@@ -544,26 +556,16 @@ void on_seat_capabilities(void * data, wl_seat * seat, std::uint32_t caps) noexc
         d.m_pointer = reinterpret_cast<wl_pointer *>(d.m_api_p->proxy_marshal_flags(
             as_proxy(seat), 0u, d.m_api_p->iface_pointer, d.m_api_p->proxy_get_version(as_proxy(seat)), 0u, nullptr));
         if (d.m_pointer) { add_listener(*d.m_api_p, d.m_pointer, k_pointer_listener, &d); }
-    } else if (not has_ptr and d.m_pointer) {
-        if (d.m_api_p->proxy_get_version(as_proxy(d.m_pointer)) >= 3u) {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(d.m_pointer), 1u, nullptr, d.m_api_p->proxy_get_version(as_proxy(d.m_pointer)), k_wl_marshal_flag_destroy);
-        } else {
-            d.m_api_p->proxy_destroy(as_proxy(d.m_pointer));
-        }
-        d.m_pointer = nullptr;
+    } else if (not has_ptr) {
+        destroy_versioned_proxy(*d.m_api_p, d.m_pointer, 3u, 1u);
     }
 
     if (has_kbd and not d.m_keyboard) {
         d.m_keyboard = reinterpret_cast<wl_keyboard *>(d.m_api_p->proxy_marshal_flags(
             as_proxy(seat), 1u, d.m_api_p->iface_keyboard, d.m_api_p->proxy_get_version(as_proxy(seat)), 0u, nullptr));
         if (d.m_keyboard) { add_listener(*d.m_api_p, d.m_keyboard, k_keyboard_listener, &d); }
-    } else if (not has_kbd and d.m_keyboard) {
-        if (d.m_api_p->proxy_get_version(as_proxy(d.m_keyboard)) >= 3u) {
-            destroy_proxy_opcode0(*d.m_api_p, d.m_keyboard);
-        } else {
-            d.m_api_p->proxy_destroy(as_proxy(d.m_keyboard));
-        }
-        d.m_keyboard = nullptr;
+    } else if (not has_kbd) {
+        destroy_versioned_proxy(*d.m_api_p, d.m_keyboard, 3u, 0u);
     }
 }
 
@@ -581,6 +583,23 @@ const xdg_wm_base_listener k_xdg_wm_base_listener {on_xdg_wm_base_ping};
 wl_proxy * registry_bind(const WaylandApi & api, wl_registry * reg, std::uint32_t name, const wl_interface * iface, std::uint32_t version) noexcept
 {
     return api.proxy_marshal_flags(as_proxy(reg), 0u, iface, version, 0u, name, iface->name, version, nullptr);
+}
+
+void bind_output_global(WaylandDisplayData & d, wl_registry * reg, std::uint32_t name, std::uint32_t version) noexcept
+{
+    const auto it = stdr::find_if(d.m_outputs, [](const auto & e) noexcept { return not e.m_active; });
+    if (it == d.m_outputs.end()) { return; }
+    auto * out = reinterpret_cast<wl_output *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_output, std::min<std::uint32_t>(version, 3u)));
+    if (not out) { return; }
+    const auto idx = static_cast<std::uint32_t>(stdr::distance(d.m_outputs.begin(), it));
+    it->m_display_p = &d;
+    it->m_output = out;
+    it->m_global_name = name;
+    it->m_active = true;
+    it->m_info = make_fallback_display_info();
+    it->m_info.m_id = idx;
+    it->m_info.m_is_primary = (idx == 0u);
+    add_listener(*d.m_api_p, out, k_output_listener, &(*it));
 }
 
 void on_registry_global(void * data, wl_registry * reg, std::uint32_t name, const char * iface_str, std::uint32_t version) noexcept
@@ -602,29 +621,7 @@ void on_registry_global(void * data, wl_registry * reg, std::uint32_t name, cons
         d.m_seat = reinterpret_cast<wl_seat *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_seat, ver));
         if (d.m_seat) { add_listener(*d.m_api_p, d.m_seat, k_seat_listener, &d); }
     } else if (iface == "wl_output") {
-        const auto it = stdr::find_if(d.m_outputs, [](const auto & e) noexcept { return not e.m_active; });
-        if (it != d.m_outputs.end()) {
-            const auto ver = std::min<std::uint32_t>(version, 3u);
-            auto * out = reinterpret_cast<wl_output *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_output, ver));
-            if (out) {
-                const auto idx = static_cast<std::uint32_t>(stdr::distance(d.m_outputs.begin(), it));
-                it->m_display_p = &d;
-                it->m_output = out;
-                it->m_global_name = name;
-                it->m_active = true;
-                it->m_info = DisplayInfo {
-                    .m_id = idx,
-                    .m_origin = {0, 0},
-                    .m_pixel_size = config::k_fallback_display_pixel_size,
-                    .m_work_origin = {0, 0},
-                    .m_work_size = config::k_fallback_display_pixel_size,
-                    .m_scale = {1.0f, 1.0f},
-                    .m_refresh_rate_hz = 60.0f,
-                    .m_is_primary = (idx == 0u),
-                };
-                add_listener(*d.m_api_p, out, k_output_listener, &(*it));
-            }
-        }
+        bind_output_global(d, reg, name, version);
     } else if (iface == "zwp_relative_pointer_manager_v1" and not d.m_relative_pointer_manager) {
         d.m_relative_pointer_manager = reinterpret_cast<zwp_relative_pointer_manager_v1 *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_rel_pointer_mgr, 1u));
     } else if (iface == "zwp_pointer_constraints_v1" and not d.m_pointer_constraints) {
@@ -639,10 +636,7 @@ void on_registry_global_remove(void * data, wl_registry *, std::uint32_t name) n
     auto & d = *static_cast<WaylandDisplayData *>(data);
     for (auto & entry : d.m_outputs) {
         if (entry.m_active and entry.m_global_name == name) {
-            if (entry.m_output) {
-                if (d.m_api_p->proxy_get_version(as_proxy(entry.m_output)) >= 3u) { destroy_proxy_opcode0(*d.m_api_p, entry.m_output); }
-                else { d.m_api_p->proxy_destroy(as_proxy(entry.m_output)); }
-            }
+            destroy_versioned_proxy(*d.m_api_p, entry.m_output, 3u, 0u);
             entry = {};
             break;
         }
@@ -781,12 +775,7 @@ std::uint64_t pump_key_repeat(WaylandDisplayData & d) noexcept
     const auto interval = std::chrono::microseconds(1000000 / std::max<std::int32_t>(1, d.m_repeat_rate));
     d.m_repeat_next_time = now + interval;
     emit_event(*win, KeyRepeatEvent {.m_native_scancode = d.m_repeat_scancode, .m_key = d.m_repeat_key, .m_mods = d.m_mods});
-    if (const char ch = linux_detail::key_code_to_ascii(d.m_repeat_key, d.m_mods); ch != '\0') {
-        TextInputEvent tev {};
-        tev.m_utf8[0] = ch;
-        tev.m_length = 1u;
-        emit_event(*win, tev);
-    }
+    linux_detail::emit_ascii_text(win->m_host, win->m_id, d.m_repeat_key, d.m_mods);
     return 1u;
 }
 
@@ -797,38 +786,26 @@ std::error_code display_init(LinuxDisplayStorage & storage, DisplayHost host) no
     const auto & api = load_wayland_api();
     if (not api.m_loaded) { return make_error_code(errc::platform_init_failed); }
 
-    auto * d = ::new (storage.m_backend_storage) WaylandDisplayData {};
+    auto * d = std::construct_at(reinterpret_cast<WaylandDisplayData *>(storage.m_backend_storage));
     d->m_api_p = &api;
     d->m_host = host;
-    if (not d->m_wake_event_fd.open()) {
-        d->~WaylandDisplayData();
+    const auto fail = [&]() noexcept {
+        display_shutdown(storage, host);
         return make_error_code(errc::platform_init_failed);
-    }
+    };
+    if (not d->m_wake_event_fd.open()) { return fail(); }
 
     d->m_wl_display = api.display_connect(nullptr);
-    if (not d->m_wl_display) {
-        d->m_wake_event_fd.close();
-        d->~WaylandDisplayData();
-        return make_error_code(errc::platform_init_failed);
-    }
+    if (not d->m_wl_display) { return fail(); }
 
     d->m_registry = reinterpret_cast<wl_registry *>(api.proxy_marshal_flags(
         as_proxy(d->m_wl_display), 1u, api.iface_registry, 1u, 0u, nullptr));
-    if (not d->m_registry) {
-        display_shutdown(storage, host);
-        return make_error_code(errc::platform_init_failed);
-    }
+    if (not d->m_registry) { return fail(); }
     add_listener(api, d->m_registry, k_registry_listener, d);
 
     // Two roundtrips: first discovers globals, second receives initial wl_output & wl_seat events.
-    if (api.display_roundtrip(d->m_wl_display) < 0 or api.display_roundtrip(d->m_wl_display) < 0) {
-        display_shutdown(storage, host);
-        return make_error_code(errc::platform_init_failed);
-    }
-    if (not d->m_compositor or not d->m_xdg_wm_base) {
-        display_shutdown(storage, host);
-        return make_error_code(errc::platform_init_failed);
-    }
+    if (api.display_roundtrip(d->m_wl_display) < 0 or api.display_roundtrip(d->m_wl_display) < 0) { return fail(); }
+    if (not d->m_compositor or not d->m_xdg_wm_base) { return fail(); }
 
     if (api.m_has_cursor and d->m_shm) {
         d->m_cursor_theme = api.cursor_theme_load(nullptr, 24, d->m_shm);
@@ -848,42 +825,25 @@ void display_shutdown(LinuxDisplayStorage & storage, DisplayHost) noexcept
 {
     auto & d = as_disp(storage);
     const auto & api = *d.m_api_p;
-    if (d.m_cursor_surface) { destroy_proxy_opcode0(api, d.m_cursor_surface); d.m_cursor_surface = nullptr; }
+    destroy_proxy_opcode0(api, d.m_cursor_surface);
     if (d.m_cursor_theme and api.m_has_cursor) { api.cursor_theme_destroy(d.m_cursor_theme); d.m_cursor_theme = nullptr; }
-    if (d.m_pointer) {
-        if (api.proxy_get_version(as_proxy(d.m_pointer)) >= 3u) {
-            (void)api.proxy_marshal_flags(as_proxy(d.m_pointer), 1u, nullptr, api.proxy_get_version(as_proxy(d.m_pointer)), k_wl_marshal_flag_destroy);
-        } else { api.proxy_destroy(as_proxy(d.m_pointer)); }
-        d.m_pointer = nullptr;
-    }
-    if (d.m_keyboard) {
-        if (api.proxy_get_version(as_proxy(d.m_keyboard)) >= 3u) { destroy_proxy_opcode0(api, d.m_keyboard); }
-        else { api.proxy_destroy(as_proxy(d.m_keyboard)); }
-        d.m_keyboard = nullptr;
-    }
-    if (d.m_seat) {
-        if (api.proxy_get_version(as_proxy(d.m_seat)) >= 5u) {
-            (void)api.proxy_marshal_flags(as_proxy(d.m_seat), 3u, nullptr, api.proxy_get_version(as_proxy(d.m_seat)), k_wl_marshal_flag_destroy);
-        } else { api.proxy_destroy(as_proxy(d.m_seat)); }
-        d.m_seat = nullptr;
-    }
+    destroy_versioned_proxy(api, d.m_pointer, 3u, 1u);
+    destroy_versioned_proxy(api, d.m_keyboard, 3u, 0u);
+    destroy_versioned_proxy(api, d.m_seat, 5u, 3u);
     for (auto & entry : d.m_outputs) {
-        if (entry.m_active and entry.m_output) {
-            if (api.proxy_get_version(as_proxy(entry.m_output)) >= 3u) { destroy_proxy_opcode0(api, entry.m_output); }
-            else { api.proxy_destroy(as_proxy(entry.m_output)); }
-        }
+        if (entry.m_active) { destroy_versioned_proxy(api, entry.m_output, 3u, 0u); }
         entry = {};
     }
-    if (d.m_decoration_manager) { destroy_proxy_opcode0(api, d.m_decoration_manager); d.m_decoration_manager = nullptr; }
-    if (d.m_pointer_constraints) { destroy_proxy_opcode0(api, d.m_pointer_constraints); d.m_pointer_constraints = nullptr; }
-    if (d.m_relative_pointer_manager) { destroy_proxy_opcode0(api, d.m_relative_pointer_manager); d.m_relative_pointer_manager = nullptr; }
-    if (d.m_xdg_wm_base) { destroy_proxy_opcode0(api, d.m_xdg_wm_base); d.m_xdg_wm_base = nullptr; }
+    destroy_proxy_opcode0(api, d.m_decoration_manager);
+    destroy_proxy_opcode0(api, d.m_pointer_constraints);
+    destroy_proxy_opcode0(api, d.m_relative_pointer_manager);
+    destroy_proxy_opcode0(api, d.m_xdg_wm_base);
     if (d.m_shm) { api.proxy_destroy(as_proxy(d.m_shm)); d.m_shm = nullptr; }
     if (d.m_compositor) { api.proxy_destroy(as_proxy(d.m_compositor)); d.m_compositor = nullptr; }
     if (d.m_registry) { api.proxy_destroy(as_proxy(d.m_registry)); d.m_registry = nullptr; }
     if (d.m_wl_display) { api.display_disconnect(d.m_wl_display); d.m_wl_display = nullptr; }
     d.m_wake_event_fd.close();
-    d.~WaylandDisplayData();
+    std::destroy_at(&d);
 }
 
 std::expected<DisplayInfo, std::error_code> get_primary_display(const LinuxDisplayStorage & storage) noexcept
@@ -980,9 +940,11 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std:
         {.fd = d.m_api_p->display_get_fd(d.m_wl_display), .events = POLLIN, .revents = 0},
         {.fd = d.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
     }};
-    const int timeout_ms = compute_poll_timeout_ms(deadline);
     int ret = 0;
-    do { ret = ::poll(fds.data(), fds.size(), timeout_ms); } while (ret < 0 and errno == EINTR);
+    do {
+        const int timeout_ms = compute_poll_timeout_ms(deadline);
+        ret = ::poll(fds.data(), fds.size(), timeout_ms);
+    } while (ret < 0 and errno == EINTR);
     if (ret > 0 and (fds[0].revents & POLLIN)) {
         if (d.m_api_p->display_read_events(d.m_wl_display) < 0) { return make_error_code(errc::platform_init_failed); }
     } else {
@@ -1044,7 +1006,7 @@ std::error_code window_create(
         return make_error_code(errc::window_creation_failed);
     }
 
-    auto * win = ::new (win_storage.m_bytes) WaylandWindowData {};
+    auto * win = std::construct_at(reinterpret_cast<WaylandWindowData *>(win_storage.m_bytes));
     win->m_display_p = &d;
     win->m_surface = surface;
     win->m_xdg_surface = xdg_surf;
@@ -1083,14 +1045,9 @@ std::error_code window_create(
     {
         const std::string_view app_id = options.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : options.getPlatformOptions().getAppId();
         const auto ver = d.m_api_p->proxy_get_version(as_proxy(toplevel));
-        if (app_id.size() < 256u) {
-            std::array<char, 256> app_buf {};
-            std::memcpy(app_buf.data(), app_id.data(), app_id.size());
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, ver, 0u, app_buf.data());
-        } else {
-            std::string tmp {app_id};
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, ver, 0u, tmp.c_str());
-        }
+        std::array<char, 256> app_buf {};
+        linux_detail::copy_utf8_truncated(app_id, app_buf);
+        (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, ver, 0u, app_buf.data());
     }
     apply_min_max_sizes(d, *win);
 
@@ -1126,12 +1083,12 @@ void window_destroy(LinuxDisplayStorage & display, PlatformWindowStorage & win_s
     if (d.m_keyboard_window_id == win.m_id) { d.m_keyboard_window_id = WindowId::eInvalid; d.m_has_repeat = false; }
     if (d.m_pointer_window_id == win.m_id) { d.m_pointer_window_id = WindowId::eInvalid; }
     destroy_pointer_constraints(d, win);
-    if (win.m_decoration) { destroy_proxy_opcode0(*d.m_api_p, win.m_decoration); win.m_decoration = nullptr; }
-    if (win.m_xdg_toplevel) { destroy_proxy_opcode0(*d.m_api_p, win.m_xdg_toplevel); win.m_xdg_toplevel = nullptr; }
-    if (win.m_xdg_surface) { destroy_proxy_opcode0(*d.m_api_p, win.m_xdg_surface); win.m_xdg_surface = nullptr; }
-    if (win.m_surface) { destroy_proxy_opcode0(*d.m_api_p, win.m_surface); win.m_surface = nullptr; }
+    destroy_proxy_opcode0(*d.m_api_p, win.m_decoration);
+    destroy_proxy_opcode0(*d.m_api_p, win.m_xdg_toplevel);
+    destroy_proxy_opcode0(*d.m_api_p, win.m_xdg_surface);
+    destroy_proxy_opcode0(*d.m_api_p, win.m_surface);
     flush_display(d);
-    win.~WaylandWindowData();
+    std::destroy_at(&win);
 }
 
 std::error_code window_show(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
@@ -1173,14 +1130,9 @@ std::error_code window_set_title(LinuxDisplayStorage & display, PlatformWindowSt
     auto & win = as_win(win_storage);
     if (not win.m_xdg_toplevel) { return make_error_code(errc::window_not_created); }
     const auto ver = d.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
-    if (utf8_title.size() < 512u) {
-        std::array<char, 512> buf {};
-        if (not utf8_title.empty()) { std::memcpy(buf.data(), utf8_title.data(), utf8_title.size()); }
-        (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, ver, 0u, buf.data());
-    } else {
-        std::string tmp {utf8_title};
-        (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, ver, 0u, tmp.c_str());
-    }
+    std::array<char, 512> buf {};
+    linux_detail::copy_utf8_truncated(utf8_title, buf);
+    (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, ver, 0u, buf.data());
     flush_display(d);
     return {};
 }
