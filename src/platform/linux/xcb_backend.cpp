@@ -11,7 +11,6 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
-#include <cstring>
 #include <memory>
 #include <new>
 #include <optional>
@@ -25,6 +24,7 @@
 namespace lcf::win::details::platform::linux_xcb {
 
 namespace stdr = std::ranges;
+namespace stdv = std::views;
 using namespace abi;
 using linux_detail::WakeEventFd;
 using linux_detail::compute_poll_timeout_ms;
@@ -183,13 +183,14 @@ std::size_t enumerate_randr_displays(
 
     const auto * outputs = d.m_api_p->randr_get_screen_resources_current_outputs(res.get());
     const int output_count = d.m_api_p->randr_get_screen_resources_current_outputs_length(res.get());
+    const std::span<const xcb_randr_output_t> output_span {outputs, output_count > 0 ? static_cast<std::size_t>(output_count) : 0u};
     const auto * modes = d.m_api_p->randr_get_screen_resources_current_modes(res.get());
     const int mode_count = d.m_api_p->randr_get_screen_resources_current_modes_length(res.get());
     const std::span<const xcb_randr_mode_info_t> mode_span {modes, mode_count > 0 ? static_cast<std::size_t>(mode_count) : 0u};
 
     std::size_t total = 0u;
-    for (int i = 0; i < output_count; ++i) {
-        const auto oinfo_cookie = d.m_api_p->randr_get_output_info(d.m_connection, outputs[i], res->config_timestamp);
+    for (const xcb_randr_output_t output : output_span) {
+        const auto oinfo_cookie = d.m_api_p->randr_get_output_info(d.m_connection, output, res->config_timestamp);
         const XcbPtr<xcb_randr_get_output_info_reply_t> oinfo {
             d.m_api_p->randr_get_output_info_reply(d.m_connection, oinfo_cookie, nullptr)};
         if (not oinfo or oinfo->connection != k_xcb_randr_connection_connected or oinfo->crtc == k_xcb_none) { continue; }
@@ -201,7 +202,7 @@ std::size_t enumerate_randr_displays(
         if (total < out.size()) {
             const auto mode_it = stdr::find_if(mode_span, [&](const auto & m) noexcept { return m.id == crtc->mode; });
             const float hz = mode_it != mode_span.end() ? mode_refresh_hz(*mode_it) : 60.0f;
-            const bool is_prim = (primary_output != k_xcb_none) ? (outputs[i] == primary_output) : (total == 0u);
+            const bool is_prim = (primary_output != k_xcb_none) ? (output == primary_output) : (total == 0u);
             const Position origin {crtc->x, crtc->y};
             const PixelSize px {crtc->width, crtc->height};
             out[total] = DisplayInfo {
@@ -250,14 +251,10 @@ std::size_t enumerate_displays(const XcbDisplayData & d, std::span<DisplayInfo> 
 
 XcbWindowData * find_window_by_xid(XcbDisplayData & d, xcb_window_t xwin) noexcept
 {
-    const std::size_t max_slots = d.m_host.getMaxWindowCount();
-    for (std::size_t i = 0; i < max_slots; ++i) {
-        const auto slot_idx = static_cast<std::uint32_t>(i);
+    for (const auto slot_idx : stdv::iota(0u, static_cast<std::uint32_t>(d.m_host.getMaxWindowCount()))) {
         if (not is_valid(d.m_host.getSlotWindowId(slot_idx))) { continue; }
-        if (auto * storage = d.m_host.getWindowStorage(slot_idx)) {
-            auto & win = as_win(*storage);
-            if (win.m_native_window == xwin) { return &win; }
-        }
+        auto * storage = d.m_host.getWindowStorage(slot_idx);
+        if (storage and as_win(*storage).m_native_window == xwin) { return &as_win(*storage); }
     }
     return nullptr;
 }
@@ -472,36 +469,35 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
     switch (type) {
         case k_xcb_key_press: {
             const auto & kp = *reinterpret_cast<const xcb_key_press_event_t *>(ev.get());
-            if (auto * win = find_window_by_xid(d, kp.event)) {
-                const std::uint32_t sc = kp.detail >= 8u ? static_cast<std::uint32_t>(kp.detail - 8u) : 0u;
-                const KeyCode code = evdev_to_key_code(sc);
-                const KeyModFlags mods = translate_xcb_mods(kp.state);
-                emit_event(*win, KeyPressedEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
-                linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
-            }
+            auto * win = find_window_by_xid(d, kp.event);
+            if (not win) { break; }
+            const std::uint32_t sc = kp.detail >= 8u ? static_cast<std::uint32_t>(kp.detail - 8u) : 0u;
+            const KeyCode code = evdev_to_key_code(sc);
+            const KeyModFlags mods = translate_xcb_mods(kp.state);
+            emit_event(*win, KeyPressedEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
+            linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
         } break;
         case k_xcb_key_release: {
             const auto & kr = *reinterpret_cast<const xcb_key_release_event_t *>(ev.get());
             auto * win = find_window_by_xid(d, kr.event);
+            bool is_repeat = false;
             // X11 signals auto-repeat via KeyRelease + immediate KeyPress sharing identical detail and timestamp.
             if (XcbPtr<xcb_generic_event_t> next_ev {d.m_api_p->poll_for_queued_event(d.m_connection)}) {
                 const std::uint8_t next_type = next_ev->response_type & 0x7Fu;
                 const auto & next_kp = *reinterpret_cast<const xcb_key_press_event_t *>(next_ev.get());
-                if (next_type == k_xcb_key_press and next_kp.detail == kr.detail and next_kp.time == kr.time and next_kp.event == kr.event) {
-                    if (win) {
-                        const std::uint32_t sc = kr.detail >= 8u ? static_cast<std::uint32_t>(kr.detail - 8u) : 0u;
-                        const KeyCode code = evdev_to_key_code(sc);
-                        const KeyModFlags mods = translate_xcb_mods(kr.state);
-                        emit_event(*win, KeyRepeatEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
-                        linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
-                    }
-                    break;
-                }
-                d.m_peeked_event = std::move(next_ev);
+                is_repeat = next_type == k_xcb_key_press and next_kp.detail == kr.detail
+                    and next_kp.time == kr.time and next_kp.event == kr.event;
+                if (not is_repeat) { d.m_peeked_event = std::move(next_ev); }
             }
-            if (win) {
-                const std::uint32_t sc = kr.detail >= 8u ? static_cast<std::uint32_t>(kr.detail - 8u) : 0u;
-                emit_event(*win, KeyReleasedEvent {.m_native_scancode = sc, .m_key = evdev_to_key_code(sc), .m_mods = translate_xcb_mods(kr.state)});
+            if (not win) { break; }
+            const std::uint32_t sc = kr.detail >= 8u ? static_cast<std::uint32_t>(kr.detail - 8u) : 0u;
+            const KeyCode code = evdev_to_key_code(sc);
+            const KeyModFlags mods = translate_xcb_mods(kr.state);
+            if (is_repeat) {
+                emit_event(*win, KeyRepeatEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
+                linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
+            } else {
+                emit_event(*win, KeyReleasedEvent {.m_native_scancode = sc, .m_key = code, .m_mods = mods});
             }
         } break;
         case k_xcb_button_press:
@@ -576,49 +572,46 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
         } break;
         case k_xcb_enter_notify: {
             const auto & en = *reinterpret_cast<const xcb_enter_notify_event_t *>(ev.get());
-            if (en.mode == k_xcb_notify_mode_normal) {
-                if (auto * win = find_window_by_xid(d, en.event)) {
-                    win->m_has_last_mouse = false;
-                    emit_event(*win, PointerEnterEvent {});
-                }
-            }
+            if (en.mode != k_xcb_notify_mode_normal) { break; }
+            auto * win = find_window_by_xid(d, en.event);
+            if (not win) { break; }
+            win->m_has_last_mouse = false;
+            emit_event(*win, PointerEnterEvent {});
         } break;
         case k_xcb_leave_notify: {
             const auto & ln = *reinterpret_cast<const xcb_leave_notify_event_t *>(ev.get());
-            if (ln.mode == k_xcb_notify_mode_normal) {
-                if (auto * win = find_window_by_xid(d, ln.event)) {
-                    win->m_has_last_mouse = false;
-                    emit_event(*win, PointerLeaveEvent {});
-                }
-            }
+            if (ln.mode != k_xcb_notify_mode_normal) { break; }
+            auto * win = find_window_by_xid(d, ln.event);
+            if (not win) { break; }
+            win->m_has_last_mouse = false;
+            emit_event(*win, PointerLeaveEvent {});
         } break;
         case k_xcb_focus_in: {
             const auto & fi = *reinterpret_cast<const xcb_focus_in_event_t *>(ev.get());
             if (fi.mode != k_xcb_notify_mode_normal or fi.detail == k_xcb_notify_detail_inferior) { break; }
-            if (auto * win = find_window_by_xid(d, fi.event)) {
-                d.m_focused_slot_index = win->m_slot_index;
-                d.m_focused_window_id = win->m_id;
-                if (not win->m_state.m_focused) {
-                    win->m_state.m_focused = true;
-                    publish_state(*win);
-                    emit_event(*win, FocusGainedEvent {});
-                }
-                sync_cursor_capture(d, *win);
+            auto * win = find_window_by_xid(d, fi.event);
+            if (not win) { break; }
+            d.m_focused_slot_index = win->m_slot_index;
+            d.m_focused_window_id = win->m_id;
+            if (not win->m_state.m_focused) {
+                win->m_state.m_focused = true;
+                publish_state(*win);
+                emit_event(*win, FocusGainedEvent {});
             }
+            sync_cursor_capture(d, *win);
         } break;
         case k_xcb_focus_out: {
             const auto & fo = *reinterpret_cast<const xcb_focus_out_event_t *>(ev.get());
             if (fo.mode != k_xcb_notify_mode_normal or fo.detail == k_xcb_notify_detail_inferior) { break; }
-            if (auto * win = find_window_by_xid(d, fo.event)) {
-                if (d.m_focused_window_id == win->m_id) { d.m_focused_window_id = WindowId::eInvalid; }
-                win->m_mouse_buttons = MouseButtonFlags::eNone;
-                if (win->m_state.m_focused) {
-                    win->m_state.m_focused = false;
-                    publish_state(*win);
-                    sync_cursor_capture(d, *win);
-                    emit_event(*win, FocusLostEvent {});
-                }
-            }
+            auto * win = find_window_by_xid(d, fo.event);
+            if (not win) { break; }
+            if (d.m_focused_window_id == win->m_id) { d.m_focused_window_id = WindowId::eInvalid; }
+            win->m_mouse_buttons = MouseButtonFlags::eNone;
+            if (not win->m_state.m_focused) { break; }
+            win->m_state.m_focused = false;
+            publish_state(*win);
+            sync_cursor_capture(d, *win);
+            emit_event(*win, FocusLostEvent {});
         } break;
         case k_xcb_configure_notify: {
             const auto & cn = *reinterpret_cast<const xcb_configure_notify_event_t *>(ev.get());
@@ -679,13 +672,12 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
         } break;
         case k_xcb_client_message: {
             const auto & cm = *reinterpret_cast<const xcb_client_message_event_t *>(ev.get());
-            if (cm.type == d.m_atom_wm_protocols and cm.data.data32[0] == d.m_atom_wm_delete_window) {
-                if (auto * win = find_window_by_xid(d, cm.window)) {
-                    win->m_state.m_close_requested = true;
-                    publish_state(*win);
-                    emit_event(*win, CloseRequestedEvent {});
-                }
-            }
+            if (cm.type != d.m_atom_wm_protocols or cm.data.data32[0] != d.m_atom_wm_delete_window) { break; }
+            auto * win = find_window_by_xid(d, cm.window);
+            if (not win) { break; }
+            win->m_state.m_close_requested = true;
+            publish_state(*win);
+            emit_event(*win, CloseRequestedEvent {});
         } break;
         case k_xcb_ge_generic: {
             const auto & ge = *reinterpret_cast<const xcb_ge_generic_event_t *>(ev.get());
@@ -695,6 +687,24 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
         } break;
         default: break;
     }
+}
+
+void init_xinput2(XcbDisplayData & d) noexcept
+{
+    const auto & api = *d.m_api_p;
+    if (not api.m_has_xinput or not api.xinput_id) { return; }
+    const auto * ext = api.get_extension_data(d.m_connection, api.xinput_id);
+    if (not ext or not ext->present) { return; }
+    const auto c = api.input_xi_query_version(d.m_connection, 2u, 0u);
+    const XcbPtr<xcb_input_xi_query_version_reply_t> r {api.input_xi_query_version_reply(d.m_connection, c, nullptr)};
+    if (not r or r->major_version < 2u) { return; }
+    d.m_xinput_ready = true;
+    d.m_xinput_opcode = ext->major_opcode;
+    struct {
+        xcb_input_event_mask_t head;
+        std::uint32_t mask;
+    } xi_mask {{k_xcb_xi_all_master_devices, 1u}, 1u << k_xcb_xi_raw_motion};
+    api.input_xi_select_events(d.m_connection, d.m_screen->root, 1u, &xi_mask.head);
 }
 
 } // namespace
@@ -750,23 +760,7 @@ std::error_code display_init(LinuxDisplayStorage & storage, DisplayHost host) no
         d->m_xfixes_ready = (r != nullptr);
     }
 
-    if (api.m_has_xinput and api.xinput_id) {
-        const auto * ext = api.get_extension_data(d->m_connection, api.xinput_id);
-        if (ext and ext->present) {
-            const auto c = api.input_xi_query_version(d->m_connection, 2u, 0u);
-            const XcbPtr<xcb_input_xi_query_version_reply_t> r {api.input_xi_query_version_reply(d->m_connection, c, nullptr)};
-            if (r and r->major_version >= 2u) {
-                d->m_xinput_ready = true;
-                d->m_xinput_opcode = ext->major_opcode;
-                struct {
-                    xcb_input_event_mask_t head;
-                    std::uint32_t mask;
-                } xi_mask {{k_xcb_xi_all_master_devices, 1u}, 1u << k_xcb_xi_raw_motion};
-                api.input_xi_select_events(d->m_connection, d->m_screen->root, 1u, &xi_mask.head);
-            }
-        }
-    }
-
+    init_xinput2(*d);
     api.flush(d->m_connection);
     return {};
 }
@@ -943,11 +937,11 @@ std::error_code window_create(
     window_set_title(display, win_storage, options.getTitle());
     {
         const std::string_view app_id = options.getPlatformOptions().getAppId().empty() ? config::k_default_app_id : options.getPlatformOptions().getAppId();
-        const std::size_t n = std::min<std::size_t>(app_id.size(), 120u);
+        const std::string_view clipped = app_id.substr(0u, std::min<std::size_t>(app_id.size(), 120u));
         std::array<char, 256> wm_class {};
-        std::memcpy(wm_class.data(), app_id.data(), n);
-        std::memcpy(wm_class.data() + n + 1u, app_id.data(), n);
-        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, xwin, k_xcb_atom_wm_class, k_xcb_atom_string, 8u, static_cast<std::uint32_t>((n + 1u) * 2u), wm_class.data());
+        stdr::copy(clipped, wm_class.begin());
+        stdr::copy(clipped, wm_class.begin() + static_cast<std::ptrdiff_t>(clipped.size() + 1u));
+        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, xwin, k_xcb_atom_wm_class, k_xcb_atom_string, 8u, static_cast<std::uint32_t>((clipped.size() + 1u) * 2u), wm_class.data());
     }
     apply_size_hints(d, *win);
     if (win->m_borderless) { apply_borderless_hint(d, *win); }

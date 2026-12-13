@@ -13,7 +13,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <new>
 #include <optional>
@@ -176,7 +175,7 @@ void set_cursor_hidden(CocoaDisplayData & d, bool hide) noexcept
 void set_mouse_disassociated(CocoaDisplayData & d, bool disassociate) noexcept
 {
     if (disassociate == d.m_mouse_disassociated) { return; }
-    CGAssociateMouseAndMouseCursorPosition(disassociate ? false : true);
+    CGAssociateMouseAndMouseCursorPosition(not disassociate);
     d.m_mouse_disassociated = disassociate;
 }
 
@@ -319,7 +318,7 @@ void emit_utf8_text(CocoaWindowData & win, std::string_view utf8) noexcept
         const bool printable = cp >= 0x20u and cp != 0x7Fu and not (cp >= 0xF700u and cp <= 0xF8FFu);
         if (printable) {
             if (batch.m_length + seq_len > batch.m_utf8.size()) { flush_batch(); }
-            std::memcpy(batch.m_utf8.data() + batch.m_length, utf8.data() + i, seq_len);
+            std::copy_n(utf8.data() + i, seq_len, batch.m_utf8.data() + batch.m_length);
             batch.m_length = static_cast<std::uint8_t>(batch.m_length + seq_len);
         }
         i += seq_len;
@@ -415,19 +414,19 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     if (not win) { return; }
     const auto prev_px = win->m_state.m_pixel_size;
     lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
-    if (win->m_state.m_pixel_size != prev_px) {
-        ++win->m_state.m_resize_epoch;
+    if (win->m_state.m_pixel_size == prev_px) {
         lcf::win::details::platform::macos_detail::publish_state(*win);
-        const lcf::win::ResizeEvent rev {
-            .m_pixel_size = win->m_state.m_pixel_size,
-            .m_logical_size = win->m_state.m_logical_size,
-            .m_epoch = win->m_state.m_resize_epoch,
-        };
-        lcf::win::details::platform::macos_detail::emit_event(*win, rev);
-        if ([win->m_ns_window inLiveResize]) { win->m_host.notifyLiveResize(win->m_id, rev); }
-    } else {
-        lcf::win::details::platform::macos_detail::publish_state(*win);
+        return;
     }
+    ++win->m_state.m_resize_epoch;
+    lcf::win::details::platform::macos_detail::publish_state(*win);
+    const lcf::win::ResizeEvent rev {
+        .m_pixel_size = win->m_state.m_pixel_size,
+        .m_logical_size = win->m_state.m_logical_size,
+        .m_epoch = win->m_state.m_resize_epoch,
+    };
+    lcf::win::details::platform::macos_detail::emit_event(*win, rev);
+    if ([win->m_ns_window inLiveResize]) { win->m_host.notifyLiveResize(win->m_id, rev); }
 }
 
 - (void)windowDidMove:(NSNotification *)notification
@@ -874,7 +873,8 @@ std::error_code window_create(
         auto & d = as_disp(display);
         if (not d.m_initialized) { return make_error_code(errc::platform_init_failed); }
 
-        NSScreen * primary_screen = [NSScreen mainScreen] ?: ([NSScreen screens].count > 0 ? [NSScreen screens][0] : nil);
+        NSScreen * primary_screen = [NSScreen mainScreen];
+        if (not primary_screen and [NSScreen screens].count > 0) { primary_screen = [NSScreen screens][0]; }
         LogicalSize logical_size = options.getLogicalSize();
         if (const auto ratio = options.getSizeRatio()) {
             const NSRect work = primary_screen ? primary_screen.visibleFrame : NSMakeRect(0, 0, config::k_fallback_display_pixel_size.m_width, config::k_fallback_display_pixel_size.m_height);

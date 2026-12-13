@@ -12,10 +12,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -26,6 +26,7 @@
 
 namespace lcf::win::details::platform::linux_detail {
 
+namespace stdr = std::ranges;
 using clock_t = std::chrono::steady_clock;
 
 inline constexpr std::size_t k_linux_backend_storage_bytes = k_platform_display_storage_bytes - alignof(std::max_align_t);
@@ -54,14 +55,10 @@ public:
         m_fd.store(fd, std::memory_order_release);
         return fd >= 0;
     }
-
     void close() noexcept
     {
-        if (const int fd = m_fd.exchange(-1, std::memory_order_acq_rel); fd >= 0) {
-            ::close(fd);
-        }
+        if (const int fd = m_fd.exchange(-1, std::memory_order_acq_rel); fd >= 0) { ::close(fd); }
     }
-
     void signal() const noexcept
     {
         const int fd = m_fd.load(std::memory_order_acquire);
@@ -69,7 +66,6 @@ public:
         const std::uint64_t one = 1u;
         while (::write(fd, &one, sizeof(one)) < 0 and errno == EINTR) {}
     }
-
     void drain() const noexcept
     {
         const int fd = m_fd.load(std::memory_order_acquire);
@@ -80,7 +76,6 @@ public:
             if (count == 0 or (count < 0 and errno != EINTR)) { break; }
         }
     }
-
     int getFd() const noexcept { return m_fd.load(std::memory_order_acquire); }
 private:
     std::atomic<int> m_fd {-1};
@@ -103,7 +98,7 @@ inline void copy_utf8_truncated(std::string_view src, std::span<char> dst) noexc
     if (n < src.size()) {
         while (n > 0u and (static_cast<unsigned char>(src[n]) & 0xC0u) == 0x80u) { --n; }
     }
-    if (n > 0u) { std::memcpy(dst.data(), src.data(), n); }
+    if (n > 0u) { stdr::copy(src.substr(0u, n), dst.begin()); }
     dst[n] = '\0';
 }
 

@@ -219,9 +219,9 @@ inline std::size_t utf8_to_utf16(std::string_view utf8, wchar_t * dst, std::size
             if (try_convert(mid) > 0) { lo = mid; }
             else { hi = clamp_boundary(mid - 1u); }
         }
-        written = try_convert(lo);
-        dst[written > 0 ? written : 0] = L'\0';
-        return written > 0 ? static_cast<std::size_t>(written) : 0u;
+        written = std::max(0, try_convert(lo));
+        dst[written] = L'\0';
+        return static_cast<std::size_t>(written);
     }
     if (written <= 0) {
         const auto prefix = utf8.substr(0u, static_cast<std::size_t>(max_dst));

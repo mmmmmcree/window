@@ -52,7 +52,7 @@ constexpr std::string_view cursor_mode_name(win::CursorMode mode) noexcept
 
 int main(int argc, char ** argv)
 {
-    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
+    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(std::max(argc - 1, 0))};
     const bool smoke_mode = stdr::any_of(args, [](const char * arg) noexcept { return std::string_view {arg} == "--smoke"; });
 
     ConsumerWakeSignal consumer_wake {};

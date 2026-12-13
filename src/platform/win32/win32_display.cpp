@@ -220,8 +220,7 @@ std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, s
         }
     }
     const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - now).count();
-    const DWORD timeout_ms = remaining_ms >= static_cast<long long>(INFINITE - 1u)
-        ? (INFINITE - 1u) : static_cast<DWORD>(std::max<long long>(1, remaining_ms));
+    const DWORD timeout_ms = static_cast<DWORD>(std::clamp<long long>(remaining_ms, 1LL, static_cast<long long>(INFINITE - 1u)));
     MsgWaitForMultipleObjectsEx(0, nullptr, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     host.clearWakePending();
     return {};

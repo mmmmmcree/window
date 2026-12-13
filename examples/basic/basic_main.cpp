@@ -20,7 +20,7 @@ namespace stdr = std::ranges;
 
 int main(int argc, char ** argv)
 {
-    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
+    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(std::max(argc - 1, 0))};
     const bool smoke_mode = stdr::any_of(args, [](const char * arg) noexcept { return std::string_view {arg} == "--smoke"; });
 
     win::DisplayOptions options;
@@ -74,8 +74,7 @@ int main(int argc, char ** argv)
         for (const auto & ev : display.drainEvents(batch)) {
             if (std::holds_alternative<win::CloseRequestedEvent>(ev.getPayload())) {
                 running = false;
-            } else if (const auto * key = std::get_if<win::KeyPressedEvent>(&ev.getPayload());
-                       key and key->getKey() == win::KeyCode::eEscape) {
+            } else if (const auto * key = std::get_if<win::KeyPressedEvent>(&ev.getPayload()); key and key->getKey() == win::KeyCode::eEscape) {
                 running = false;
             }
         }

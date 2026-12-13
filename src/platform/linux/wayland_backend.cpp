@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstring>
 #include <memory>
 #include <new>
 #include <optional>
@@ -24,6 +23,7 @@
 namespace lcf::win::details::platform::linux_wayland {
 
 namespace stdr = std::ranges;
+namespace stdv = std::views;
 using namespace abi;
 using linux_detail::WakeEventFd;
 using linux_detail::compute_poll_timeout_ms;
@@ -183,14 +183,10 @@ WaylandWindowData * find_window_by_slot(WaylandDisplayData & d, std::uint32_t sl
 WaylandWindowData * find_window_by_surface(WaylandDisplayData & d, wl_surface * surface) noexcept
 {
     if (not surface) { return nullptr; }
-    const std::size_t max_slots = d.m_host.getMaxWindowCount();
-    for (std::size_t i = 0; i < max_slots; ++i) {
-        const auto slot_idx = static_cast<std::uint32_t>(i);
+    for (const auto slot_idx : stdv::iota(0u, static_cast<std::uint32_t>(d.m_host.getMaxWindowCount()))) {
         if (not is_valid(d.m_host.getSlotWindowId(slot_idx))) { continue; }
-        if (auto * storage = d.m_host.getWindowStorage(slot_idx)) {
-            auto & win = as_win(*storage);
-            if (win.m_surface == surface) { return &win; }
-        }
+        auto * storage = d.m_host.getWindowStorage(slot_idx);
+        if (storage and as_win(*storage).m_surface == surface) { return &as_win(*storage); }
     }
     return nullptr;
 }
@@ -634,12 +630,10 @@ void on_registry_global(void * data, wl_registry * reg, std::uint32_t name, cons
 void on_registry_global_remove(void * data, wl_registry *, std::uint32_t name) noexcept
 {
     auto & d = *static_cast<WaylandDisplayData *>(data);
-    for (auto & entry : d.m_outputs) {
-        if (entry.m_active and entry.m_global_name == name) {
-            destroy_versioned_proxy(*d.m_api_p, entry.m_output, 3u, 0u);
-            entry = {};
-            break;
-        }
+    const auto it = stdr::find_if(d.m_outputs, [name](const auto & e) noexcept { return e.m_active and e.m_global_name == name; });
+    if (it != d.m_outputs.end()) {
+        destroy_versioned_proxy(*d.m_api_p, it->m_output, 3u, 0u);
+        *it = {};
     }
 }
 
@@ -864,8 +858,7 @@ std::expected<DisplayInfo, std::error_code> get_display(const LinuxDisplayStorag
 {
     const auto & d = as_disp(storage);
     std::size_t seen = 0u;
-    for (const auto & e : d.m_outputs) {
-        if (not e.m_active) { continue; }
+    for (const auto & e : d.m_outputs | stdv::filter(&WaylandOutputEntry::m_active)) {
         if (seen == index) { return e.m_info; }
         ++seen;
     }
@@ -877,9 +870,9 @@ std::span<DisplayInfo> query_displays(const LinuxDisplayStorage & storage, std::
 {
     const auto & d = as_disp(storage);
     std::size_t written = 0u;
-    for (const auto & e : d.m_outputs) {
-        if (not e.m_active) { continue; }
-        if (written < out.size()) { out[written++] = e.m_info; }
+    for (const auto & e : d.m_outputs | stdv::filter(&WaylandOutputEntry::m_active)) {
+        if (written >= out.size()) { break; }
+        out[written++] = e.m_info;
     }
     if (written == 0u and not out.empty()) {
         out[0] = make_fallback_display_info();

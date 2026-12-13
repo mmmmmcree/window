@@ -472,8 +472,9 @@ std::error_code window_create(
     const bool want_fullscreen = has_flags(options.getFlags(), WindowFlags::eFullscreen);
     if (want_fullscreen) { window_set_mode(display_storage, win_storage, WindowMode::eBorderlessFullscreen); }
     if (not has_flags(options.getFlags(), WindowFlags::eHidden)) {
-        const int show_cmd = has_flags(options.getFlags(), WindowFlags::eMinimized) ? SW_SHOWMINIMIZED
-            : ((not want_fullscreen and has_flags(options.getFlags(), WindowFlags::eMaximized)) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+        int show_cmd = SW_SHOWNORMAL;
+        if (has_flags(options.getFlags(), WindowFlags::eMinimized)) { show_cmd = SW_SHOWMINIMIZED; }
+        else if (not want_fullscreen and has_flags(options.getFlags(), WindowFlags::eMaximized)) { show_cmd = SW_SHOWMAXIMIZED; }
         ShowWindow(hwnd, show_cmd);
         win->m_state.m_visible = true;
         win->m_state.m_focused = (GetForegroundWindow() == hwnd);

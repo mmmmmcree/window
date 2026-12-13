@@ -936,7 +936,7 @@ TEST(Win32, DisableCoalescingLongUtf8TitleAndWindowOutlivingDisplay)
 
     std::string long_cjk_title;
     long_cjk_title.reserve(600u * 3u);
-    for (int i = 0; i < 600; ++i) { long_cjk_title.append("\xE4\xB8\xAD"); }
+    stdr::for_each(stdv::iota(0, 600), [&](int) { long_cjk_title.append("\xE4\xB8\xAD"); });
     EXPECT_FALSE(static_cast<bool>(win.setTitle(long_cjk_title)));
     std::array<wchar_t, 520> actual_title {};
     const int title_len = GetWindowTextW(hwnd, actual_title.data(), static_cast<int>(actual_title.size()));

@@ -26,12 +26,12 @@ class AtomicWindowState
     static constexpr std::array<std::uint64_t, k_word_count> encode(const WindowStateSnapshot & state) noexcept
     {
         std::uint64_t flags = static_cast<std::uint64_t>(std::to_underlying(state.m_cursor_mode));
-        if (state.m_visible) { flags |= (1ull << 8u); }
-        if (state.m_focused) { flags |= (1ull << 9u); }
-        if (state.m_minimized) { flags |= (1ull << 10u); }
-        if (state.m_maximized) { flags |= (1ull << 11u); }
-        if (state.m_fullscreen) { flags |= (1ull << 12u); }
-        if (state.m_close_requested) { flags |= (1ull << 13u); }
+        flags |= static_cast<std::uint64_t>(state.m_visible) << 8u;
+        flags |= static_cast<std::uint64_t>(state.m_focused) << 9u;
+        flags |= static_cast<std::uint64_t>(state.m_minimized) << 10u;
+        flags |= static_cast<std::uint64_t>(state.m_maximized) << 11u;
+        flags |= static_cast<std::uint64_t>(state.m_fullscreen) << 12u;
+        flags |= static_cast<std::uint64_t>(state.m_close_requested) << 13u;
         return {
             pack_u32(state.m_pixel_size.m_width, state.m_pixel_size.m_height),
             pack_u32(state.m_logical_size.m_width, state.m_logical_size.m_height),

@@ -61,12 +61,14 @@ constexpr bool is_valid_ratio(float r) noexcept { return r > 0.0f and r <= 1.0f;
 constexpr bool has_valid_window_options(const WindowOptions & options) noexcept
 {
     const auto ratio = options.getSizeRatio();
-    const bool size_ok = ratio ? (is_valid_ratio(ratio->first) and is_valid_ratio(ratio->second)) : not options.getLogicalSize().isEmpty();
+    const bool size_ok = ratio
+        ? (is_valid_ratio(ratio->first) and is_valid_ratio(ratio->second))
+        : not options.getLogicalSize().isEmpty();
     const auto min_size = options.getMinSize();
     const auto max_size = options.getMaxSize();
     if (not size_ok or (min_size and min_size->isEmpty()) or (max_size and max_size->isEmpty())) { return false; }
-    return not (min_size and max_size)
-        or (min_size->getWidth() <= max_size->getWidth() and min_size->getHeight() <= max_size->getHeight());
+    if (not min_size or not max_size) { return true; }
+    return min_size->getWidth() <= max_size->getWidth() and min_size->getHeight() <= max_size->getHeight();
 }
 
 } // namespace
@@ -110,16 +112,13 @@ struct DisplayImpl
     ~DisplayImpl() noexcept { this->shutdownOnOwnerThread(); }
     platform::DisplayHost host() noexcept { return platform::DisplayHost {*this}; }
     bool isOwnerThread() const noexcept { return std::this_thread::get_id() == m_owner_thread_id; }
-
     bool hasStateFlag(DisplayStateFlags flag) const noexcept
     { return has_flags(static_cast<DisplayStateFlags>(m_state.load(std::memory_order_acquire)), flag); }
-
     bool setStateFlag(DisplayStateFlags flag) noexcept
     {
         const auto bit = std::to_underlying(flag);
         return (m_state.fetch_or(bit, std::memory_order_acq_rel) & bit) != 0u;
     }
-
     bool clearStateFlag(DisplayStateFlags flag) noexcept
     {
         const auto bit = std::to_underlying(flag);
@@ -143,7 +142,6 @@ struct DisplayImpl
 
     static bool push_to_ring(EventRingBuffer<Event> & ring, const Event & event) noexcept
     { return ring.push(event); }
-
     static bool push_to_ring(EventRingBuffer<TimedEvent> & ring, const Event & event) noexcept
     { return ring.push(TimedEvent {.m_event = event, .m_timestamp = TimedEvent::clock_t::now()}); }
 
@@ -165,14 +163,12 @@ struct DisplayImpl
         auto * ring = std::get_if<EventRingBuffer<EventT>>(&m_event_ring);
         return ring and ring->tryPop(out);
     }
-
     template <event_type_c EventT>
     std::span<EventT> drainEvents(std::span<EventT> out) noexcept
     {
         auto * ring = std::get_if<EventRingBuffer<EventT>>(&m_event_ring);
         return ring ? ring->drain(out) : std::span<EventT> {};
     }
-
     bool hasPendingEvents() const noexcept
     { return std::visit([](const auto & ring) noexcept { return ring.hasPending(); }, m_event_ring); }
     std::size_t getPendingEventCount() const noexcept
