@@ -9,7 +9,7 @@ namespace lcf::win {
 
 namespace {
 
-constexpr std::array<std::string_view, 13> k_error_messages {{
+constexpr std::array<std::string_view, 14> k_error_messages {{
     "success",
     "invalid window argument",
     "event queue capacity must be greater than zero",
@@ -17,9 +17,10 @@ constexpr std::array<std::string_view, 13> k_error_messages {{
     "backing memory resource exhausted",
     "failed to initialize native windowing backend",
     "native windowing backend is not implemented on this platform",
-    "failed to query native display information",
+    "display is not active",
+    "failed to query native monitor information",
     "failed to create native window",
-    "window handle is null or already destroyed",
+    "window handle is null or no longer alive",
     "display max window capacity reached",
     "operation must be invoked on the Display owner thread",
     "unexpected exception across window boundary",

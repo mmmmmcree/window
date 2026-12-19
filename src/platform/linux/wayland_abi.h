@@ -6,6 +6,7 @@
 namespace lcf::win::details::platform::linux_wayland::abi {
 
 struct wl_display;
+struct wl_callback;
 struct wl_proxy;
 struct wl_registry;
 struct wl_compositor;
@@ -80,6 +81,11 @@ struct wl_registry_listener
 {
     void (*global)(void * data, wl_registry * registry, std::uint32_t name, const char * interface, std::uint32_t version);
     void (*global_remove)(void * data, wl_registry * registry, std::uint32_t name);
+};
+
+struct wl_callback_listener
+{
+    void (*done)(void * data, wl_callback * cb, std::uint32_t callback_data);
 };
 
 struct wl_output_listener
@@ -199,6 +205,7 @@ struct WaylandApi
     std::uint32_t (*proxy_get_version)(wl_proxy *) = nullptr;
 
     const wl_interface * iface_registry = nullptr;
+    const wl_interface * iface_callback = nullptr;
     const wl_interface * iface_compositor = nullptr;
     const wl_interface * iface_surface = nullptr;
     const wl_interface * iface_shm = nullptr;

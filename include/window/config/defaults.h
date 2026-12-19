@@ -17,9 +17,10 @@ inline constexpr DisplayFlags k_default_display_flags = DisplayFlags::eNone;
 
 inline constexpr LogicalSize k_default_window_logical_size {1280u, 720u};
 inline constexpr WindowFlags k_default_window_flags = WindowFlags::eResizable | WindowFlags::eHighDpi;
+inline constexpr WindowMode k_default_window_mode = WindowMode::eWindowed;
 inline constexpr CursorMode k_default_cursor_mode = CursorMode::eNormal;
 inline constexpr std::string_view k_default_app_id = "lcf.window";
 
-inline constexpr PixelSize k_fallback_display_pixel_size {1920u, 1080u};
+inline constexpr PixelSize k_fallback_monitor_pixel_size {1920u, 1080u};
 
 } // namespace lcf::win::config

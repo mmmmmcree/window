@@ -22,16 +22,13 @@ class AtomicWindowState
     { return static_cast<std::uint64_t>(lo) | (static_cast<std::uint64_t>(hi) << 32u); }
     static constexpr std::uint32_t lo_u32(std::uint64_t word) noexcept { return static_cast<std::uint32_t>(word & 0xFFFFFFFFu); }
     static constexpr std::uint32_t hi_u32(std::uint64_t word) noexcept { return static_cast<std::uint32_t>(word >> 32u); }
-
     static constexpr std::array<std::uint64_t, k_word_count> encode(const WindowStateSnapshot & state) noexcept
     {
         std::uint64_t flags = static_cast<std::uint64_t>(std::to_underlying(state.m_cursor_mode));
-        flags |= static_cast<std::uint64_t>(state.m_visible) << 8u;
-        flags |= static_cast<std::uint64_t>(state.m_focused) << 9u;
-        flags |= static_cast<std::uint64_t>(state.m_minimized) << 10u;
-        flags |= static_cast<std::uint64_t>(state.m_maximized) << 11u;
-        flags |= static_cast<std::uint64_t>(state.m_fullscreen) << 12u;
-        flags |= static_cast<std::uint64_t>(state.m_close_requested) << 13u;
+        flags |= static_cast<std::uint64_t>(std::to_underlying(state.m_window_mode)) << 8u;
+        flags |= static_cast<std::uint64_t>(state.m_visible) << 16u;
+        flags |= static_cast<std::uint64_t>(state.m_focused) << 17u;
+        flags |= static_cast<std::uint64_t>(state.m_close_requested) << 18u;
         return {
             pack_u32(state.m_pixel_size.m_width, state.m_pixel_size.m_height),
             pack_u32(state.m_logical_size.m_width, state.m_logical_size.m_height),
@@ -41,7 +38,6 @@ class AtomicWindowState
             flags,
         };
     }
-
     static constexpr WindowStateSnapshot decode(const std::array<std::uint64_t, k_word_count> & words) noexcept
     {
         const std::uint64_t flags = words[5];
@@ -51,13 +47,11 @@ class AtomicWindowState
             .m_position = {std::bit_cast<std::int32_t>(lo_u32(words[2])), std::bit_cast<std::int32_t>(hi_u32(words[2]))},
             .m_scale = {std::bit_cast<float>(lo_u32(words[3])), std::bit_cast<float>(hi_u32(words[3]))},
             .m_resize_epoch = words[4],
+            .m_window_mode = static_cast<WindowMode>((flags >> 8u) & 0xFFu),
             .m_cursor_mode = static_cast<CursorMode>(flags & 0xFFu),
-            .m_visible = (flags & (1ull << 8u)) != 0u,
-            .m_focused = (flags & (1ull << 9u)) != 0u,
-            .m_minimized = (flags & (1ull << 10u)) != 0u,
-            .m_maximized = (flags & (1ull << 11u)) != 0u,
-            .m_fullscreen = (flags & (1ull << 12u)) != 0u,
-            .m_close_requested = (flags & (1ull << 13u)) != 0u,
+            .m_visible = (flags & (1ull << 16u)) != 0u,
+            .m_focused = (flags & (1ull << 17u)) != 0u,
+            .m_close_requested = (flags & (1ull << 18u)) != 0u,
         };
     }
 public:
@@ -74,7 +68,6 @@ public:
         for (auto && [dst, src] : stdv::zip(m_words, words)) { dst.store(src, std::memory_order_relaxed); }
         m_seq.store(seq + 2u, std::memory_order_release);
     }
-
     WindowStateSnapshot load() const noexcept
     {
         std::array<std::uint64_t, k_word_count> words {};
@@ -86,7 +79,6 @@ public:
             if (seq_before == m_seq.load(std::memory_order_relaxed)) { return decode(words); }
         }
     }
-
     void reset() noexcept { this->store(WindowStateSnapshot {}); }
 private:
     std::atomic<std::uint64_t> m_seq {0};

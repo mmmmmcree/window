@@ -1,51 +1,39 @@
 #pragma once
 
 #include <window/config/macros.h>
-#include <window/declarations/concepts.h>
 #include <window/declarations/structs.h>
 #include <window/export.h>
 
 #include <concepts>
 #include <cstddef>
-#include <cstdint>
+#include <limits>
 #include <type_traits>
 
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
+class Display;
 class DisplayOptions;
 
-template <event_type_c EventT>
-class BasicDisplay;
+} // namespace lcf::win
 
-using Display = BasicDisplay<Event>;
-using TimedDisplay = BasicDisplay<TimedEvent>;
-
-constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept
-{ return left += right; }
+LCF_WINDOW_EXPORT
+namespace lcf::win::utils {
 
 template <typename Value>
 requires std::is_object_v<Value>
     and (not std::same_as<std::remove_cv_t<Value>, Display>)
-    and (not std::same_as<std::remove_cv_t<Value>, TimedDisplay>)
 constexpr StorageRequirements storage_requirements_of(std::size_t count = 1) noexcept
 {
     if (not count) { return {}; }
-    if (count > SIZE_MAX / sizeof(Value)) { return {SIZE_MAX, alignof(Value)}; }
+    constexpr std::size_t k_max_size = std::numeric_limits<std::size_t>::max();
+    if (count > k_max_size / sizeof(Value)) { return {k_max_size, alignof(Value)}; }
     return {sizeof(Value) * count, alignof(Value)};
 }
 
-template <typename Target>
-requires std::same_as<Target, Display> or std::same_as<Target, TimedDisplay>
-StorageRequirements storage_requirements_of(const DisplayOptions & options) noexcept;
-
-template <>
-LCF_WINDOW_API StorageRequirements storage_requirements_of<Display>(const DisplayOptions & options) noexcept;
-
-template <>
-LCF_WINDOW_API StorageRequirements storage_requirements_of<TimedDisplay>(const DisplayOptions & options) noexcept;
-
 namespace details {
+
+LCF_WINDOW_API StorageRequirements display_storage_requirements(const DisplayOptions & options) noexcept;
 
 constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 {
@@ -60,4 +48,9 @@ constexpr StorageRequirements container_overhead(std::size_t count) noexcept
 
 } // namespace details
 
-} // namespace lcf::win
+template <typename Target>
+requires std::same_as<std::remove_cv_t<Target>, Display>
+inline StorageRequirements storage_requirements_of(const DisplayOptions & options) noexcept
+{ return details::display_storage_requirements(options); }
+
+} // namespace lcf::win::utils

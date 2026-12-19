@@ -6,7 +6,10 @@ set(lib_cxx_standard 23)
 set(lib_header_only OFF)
 set(lib_namespace "")
 set(lib_option_prefix "")
-set(lib_headers)
+file(GLOB_RECURSE lib_headers CONFIGURE_DEPENDS
+    RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/${lib_name}/*.h")
+list(FILTER lib_headers EXCLUDE REGEX "^include/${lib_name}/platform/")
 set(lib_sources)
 set(lib_source_exclude_regex "^src/platform/")
 set(lib_module_files modules/window.cppm)

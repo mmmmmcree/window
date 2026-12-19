@@ -98,17 +98,17 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost host) noexce
     std::destroy_at(&slot);
 }
 
-std::expected<DisplayInfo, std::error_code> get_primary_display(const PlatformDisplayStorage & storage) noexcept
-{ return dispatch_backend(storage, &linux_wayland::get_primary_display, &linux_xcb::get_primary_display); }
+std::expected<MonitorInfo, std::error_code> get_primary_monitor(const PlatformDisplayStorage & storage) noexcept
+{ return dispatch_backend(storage, &linux_wayland::get_primary_monitor, &linux_xcb::get_primary_monitor); }
 
-std::size_t get_display_count(const PlatformDisplayStorage & storage) noexcept
-{ return dispatch_backend(storage, &linux_wayland::get_display_count, &linux_xcb::get_display_count); }
+std::size_t get_monitor_count(const PlatformDisplayStorage & storage) noexcept
+{ return dispatch_backend(storage, &linux_wayland::get_monitor_count, &linux_xcb::get_monitor_count); }
 
-std::expected<DisplayInfo, std::error_code> get_display(const PlatformDisplayStorage & storage, std::size_t index) noexcept
-{ return dispatch_backend(storage, &linux_wayland::get_display, &linux_xcb::get_display, index); }
+std::expected<MonitorInfo, std::error_code> get_monitor(const PlatformDisplayStorage & storage, std::size_t index) noexcept
+{ return dispatch_backend(storage, &linux_wayland::get_monitor, &linux_xcb::get_monitor, index); }
 
-std::span<DisplayInfo> query_displays(const PlatformDisplayStorage & storage, std::span<DisplayInfo> out) noexcept
-{ return dispatch_backend(storage, &linux_wayland::query_displays, &linux_xcb::query_displays, out); }
+std::span<MonitorInfo> query_monitors(const PlatformDisplayStorage & storage, std::span<MonitorInfo> out) noexcept
+{ return dispatch_backend(storage, &linux_wayland::query_monitors, &linux_xcb::query_monitors, out); }
 
 std::expected<std::size_t, std::error_code> dispatch_os_events(PlatformDisplayStorage & storage, DisplayHost host) noexcept
 { return dispatch_backend(storage, &linux_wayland::dispatch_os_events, &linux_xcb::dispatch_os_events, host); }
@@ -124,7 +124,7 @@ void wake(PlatformDisplayStorage & storage) noexcept
 
 std::error_code window_create(
     PlatformDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host,
-    std::uint32_t slot_index, WindowId id, const WindowOptions & options,
+    WindowSlotIndex slot_index, WindowId id, const WindowOptions & options,
     win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
     auto & slot = as_linux_display(display);

@@ -58,7 +58,8 @@ inline constexpr auto k_macos_key_table = make_macos_key_table();
 
 constexpr KeyCode macos_keycode_to_key_code(std::uint16_t keycode) noexcept
 {
-    return keycode < k_macos_key_table.size() ? k_macos_key_table[keycode] : KeyCode::eUnknown;
+    if (keycode < k_macos_key_table.size()) { return k_macos_key_table[keycode]; }
+    return KeyCode::eUnknown;
 }
 
 } // namespace lcf::win::details::platform::macos_detail

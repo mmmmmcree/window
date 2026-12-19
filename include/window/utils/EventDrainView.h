@@ -1,8 +1,8 @@
 #pragma once
 
-#include <window/WindowEvent.h>
 #include <window/config/macros.h>
 #include <window/declarations/concepts.h>
+#include <window/events.h>
 
 #include <concepts>
 #include <cstddef>
@@ -14,19 +14,18 @@
 #include <type_traits>
 
 LCF_WINDOW_EXPORT
-namespace lcf::win {
+namespace lcf::win::utils {
 
-template <event_type_c EventT = Event>
 class EventDrainView
 {
-    using pop_fn_t = bool (*)(void *, EventT &) noexcept;
+    using pop_fn_t = bool (*)(void *, Event &) noexcept;
     using has_pending_fn_t = bool (*)(const void *) noexcept;
 
     class Iterator
     {
     public:
         using iterator_concept = std::input_iterator_tag;
-        using value_type = EventT;
+        using value_type = Event;
         using difference_type = std::ptrdiff_t;
     public:
         ~Iterator() noexcept = default;
@@ -38,8 +37,8 @@ class EventDrainView
         Iterator & operator=(const Iterator &) = delete;
         Iterator & operator=(Iterator &&) noexcept = default;
     public:
-        const EventT & operator*() const noexcept { return *m_current_event; }
-        const EventT * operator->() const noexcept { return std::addressof(*m_current_event); }
+        const Event & operator*() const noexcept { return *m_current_event; }
+        const Event * operator->() const noexcept { return std::addressof(*m_current_event); }
         Iterator & operator++() noexcept
         {
             if (not m_pop_f or m_remaining_count == 0u) { m_current_event.reset(); return *this; }
@@ -54,16 +53,16 @@ class EventDrainView
         void * m_source_p = nullptr;
         pop_fn_t m_pop_f = nullptr;
         std::size_t m_remaining_count = 0;
-        std::optional<EventT> m_current_event {};
+        std::optional<Event> m_current_event {};
     };
 public:
     ~EventDrainView() noexcept = default;
     EventDrainView() noexcept = default;
-    template <event_source_c<EventT> Source>
+    template <event_source_c Source>
     requires (not std::same_as<std::remove_cv_t<Source>, EventDrainView>) and (not std::is_const_v<Source>)
     explicit EventDrainView(Source & source, std::size_t max_count = std::numeric_limits<std::size_t>::max()) noexcept :
         m_source_p(std::addressof(source)),
-        m_pop_f([](void * p, EventT & out) noexcept { return static_cast<Source *>(p)->tryPopEvent(out); }),
+        m_pop_f([](void * p, Event & out) noexcept { return static_cast<Source *>(p)->tryPopEvent(out); }),
         m_has_pending_f([](const void * p) noexcept { return static_cast<const Source *>(p)->hasPendingEvents(); }),
         m_max_count(max_count) {}
     EventDrainView(const EventDrainView &) noexcept = default;
@@ -87,15 +86,14 @@ private:
     std::size_t m_max_count = 0;
 };
 
-template <typename Source>
-requires requires { typename Source::event_t; } and event_source_c<Source, typename Source::event_t>
-EventDrainView(Source &, std::size_t = std::numeric_limits<std::size_t>::max()) -> EventDrainView<typename Source::event_t>;
-
-} // namespace lcf::win
+} // namespace lcf::win::utils
 
 namespace std::ranges {
 
-template <lcf::win::event_type_c EventT>
-inline constexpr bool enable_view<lcf::win::EventDrainView<EventT>> = true;
+template <>
+inline constexpr bool enable_view<lcf::win::utils::EventDrainView> = true;
+
+template <>
+inline constexpr bool enable_borrowed_range<lcf::win::utils::EventDrainView> = true;
 
 } // namespace std::ranges

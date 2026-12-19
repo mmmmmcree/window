@@ -3,9 +3,8 @@
 #include <window/config/macros.h>
 #include <window/utils/enum_flags.h>
 
-#include <array>
+#include <concepts>
 #include <cstdint>
-#include <utility>
 
 LCF_WINDOW_EXPORT
 namespace lcf::win {
@@ -19,22 +18,16 @@ enum class BackendKind : std::uint8_t
     eCocoa,
 };
 
-enum class WindowId : std::uint32_t
-{
-    eInvalid = 0,
-};
+enum class WindowId : std::uint32_t { eInvalid = 0 };
 
 constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
 
 enum class DisplayFlags : std::uint8_t
 {
     eNone = 0x0u,
-    eNoCoalesceMouseMoves = 0x1u << 0,
+    eNoCoalesceCursorMoves = 0x1u << 0,
     eNoCoalesceResizes = 0x1u << 1,
 };
-
-template <>
-inline constexpr bool is_enum_flags_v<DisplayFlags> = true;
 
 enum class WindowFlags : std::uint32_t
 {
@@ -42,19 +35,15 @@ enum class WindowFlags : std::uint32_t
     eResizable = 0x1u << 0,
     eBorderless = 0x1u << 1,
     eHidden = 0x1u << 2,
-    eFullscreen = 0x1u << 3,
-    eMaximized = 0x1u << 4,
-    eMinimized = 0x1u << 5,
-    eHighDpi = 0x1u << 6,
+    eHighDpi = 0x1u << 3,
 };
-
-template <>
-inline constexpr bool is_enum_flags_v<WindowFlags> = true;
 
 enum class WindowMode : std::uint8_t
 {
     eWindowed = 0,
-    eBorderlessFullscreen,
+    eMinimized,
+    eMaximized,
+    eFullscreen,
 };
 
 enum class CursorMode : std::uint8_t
@@ -65,11 +54,7 @@ enum class CursorMode : std::uint8_t
     eLocked, // Hidden + confined + raw relative deltas.
 };
 
-enum class OverflowPolicy : std::uint8_t
-{
-    eDropOldest = 0,
-    eDropNewest,
-};
+enum class OverflowPolicy : std::uint8_t { eDropOldest = 0, eDropNewest };
 
 // Physical layout-independent key codes (USB HID Usage Page 0x07 / SDL3 scancode model).
 enum class KeyCode : std::uint16_t
@@ -94,7 +79,7 @@ enum class KeyCode : std::uint16_t
     eKpDecimal, eKpDivide, eKpMultiply, eKpSubtract, eKpAdd, eKpEnter, eKpEqual,
 };
 
-enum class KeyModFlags : std::uint16_t
+enum class KeyModifierFlags : std::uint16_t
 {
     eNone = 0x0u,
     eShift = 0x1u << 0,
@@ -105,17 +90,7 @@ enum class KeyModFlags : std::uint16_t
     eNumLock = 0x1u << 5,
 };
 
-template <>
-inline constexpr bool is_enum_flags_v<KeyModFlags> = true;
-
-enum class MouseButton : std::uint8_t
-{
-    eLeft = 0,
-    eRight,
-    eMiddle,
-    eX1,
-    eX2,
-};
+enum class MouseButton : std::uint8_t { eLeft = 0, eRight, eMiddle, eX1, eX2 };
 
 enum class MouseButtonFlags : std::uint8_t
 {
@@ -127,26 +102,44 @@ enum class MouseButtonFlags : std::uint8_t
     eX2 = 0x1u << 4,
 };
 
-template <>
-inline constexpr bool is_enum_flags_v<MouseButtonFlags> = true;
-
 constexpr MouseButtonFlags to_mouse_button_flag(MouseButton button) noexcept
 {
-    constexpr std::array<MouseButtonFlags, 5> k_table {
-        MouseButtonFlags::eLeft,
-        MouseButtonFlags::eRight,
-        MouseButtonFlags::eMiddle,
-        MouseButtonFlags::eX1,
-        MouseButtonFlags::eX2,
-    };
-    const auto idx = static_cast<std::size_t>(std::to_underlying(button));
-    return idx < k_table.size() ? k_table[idx] : MouseButtonFlags::eNone;
+    switch (button) {
+        case MouseButton::eLeft: return MouseButtonFlags::eLeft;
+        case MouseButton::eRight: return MouseButtonFlags::eRight;
+        case MouseButton::eMiddle: return MouseButtonFlags::eMiddle;
+        case MouseButton::eX1: return MouseButtonFlags::eX1;
+        case MouseButton::eX2: return MouseButtonFlags::eX2;
+    }
+    return MouseButtonFlags::eNone;
 }
 
-enum class ScrollMode : std::uint8_t
-{
-    eLines = 0,
-    ePixels,
-};
+enum class ScrollMode : std::uint8_t { eLines = 0, ePixels };
+
+template <typename Enum>
+concept win_enum_flags_c =
+    std::same_as<Enum, DisplayFlags> or std::same_as<Enum, WindowFlags>
+    or std::same_as<Enum, KeyModifierFlags> or std::same_as<Enum, MouseButtonFlags>;
+
+} // namespace lcf::win
+
+LCF_WINDOW_EXPORT
+namespace lcf::win::utils {
+
+template <win_enum_flags_c Enum>
+inline constexpr bool is_enum_flags_v<Enum> = true;
+
+} // namespace lcf::win::utils
+
+LCF_WINDOW_EXPORT
+namespace lcf::win {
+
+template <win_enum_flags_c Enum> constexpr Enum operator|(Enum lhs, Enum rhs) noexcept { return utils::bit_or(lhs, rhs); }
+template <win_enum_flags_c Enum> constexpr Enum operator&(Enum lhs, Enum rhs) noexcept { return utils::bit_and(lhs, rhs); }
+template <win_enum_flags_c Enum> constexpr Enum operator^(Enum lhs, Enum rhs) noexcept { return utils::bit_xor(lhs, rhs); }
+template <win_enum_flags_c Enum> constexpr Enum operator~(Enum value) noexcept { return utils::bit_not(value); }
+template <win_enum_flags_c Enum> constexpr Enum & operator|=(Enum & lhs, Enum rhs) noexcept { return lhs = utils::bit_or(lhs, rhs); }
+template <win_enum_flags_c Enum> constexpr Enum & operator&=(Enum & lhs, Enum rhs) noexcept { return lhs = utils::bit_and(lhs, rhs); }
+template <win_enum_flags_c Enum> constexpr Enum & operator^=(Enum & lhs, Enum rhs) noexcept { return lhs = utils::bit_xor(lhs, rhs); }
 
 } // namespace lcf::win

@@ -158,6 +158,7 @@ WaylandApi init_wayland_api() noexcept
     ok = ok and load_sym(lib_wl, "wl_proxy_get_version", api.proxy_get_version);
 
     ok = ok and load_sym(lib_wl, "wl_registry_interface", api.iface_registry);
+    ok = ok and load_sym(lib_wl, "wl_callback_interface", api.iface_callback);
     ok = ok and load_sym(lib_wl, "wl_compositor_interface", api.iface_compositor);
     ok = ok and load_sym(lib_wl, "wl_surface_interface", api.iface_surface);
     ok = ok and load_sym(lib_wl, "wl_shm_interface", api.iface_shm);

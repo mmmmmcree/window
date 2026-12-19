@@ -9,7 +9,7 @@
 #include <type_traits>
 
 LCF_WINDOW_EXPORT
-namespace lcf::win {
+namespace lcf::win::utils {
 
 // Non-owning: the borrowed target must outlive the Display or be cleared before destruction.
 class AnyWakeableRef
@@ -27,7 +27,7 @@ public:
     constexpr AnyWakeableRef(AnyWakeableRef &&) noexcept = default;
     constexpr AnyWakeableRef & operator=(const AnyWakeableRef &) noexcept = default;
     constexpr AnyWakeableRef & operator=(AnyWakeableRef &&) noexcept = default;
-    constexpr explicit operator bool() const noexcept { return m_wakeable_p != nullptr and m_wake_f != nullptr; }
+    constexpr explicit operator bool() const noexcept { return m_wake_f != nullptr; }
     constexpr bool operator==(const AnyWakeableRef &) const noexcept = default;
 public:
     constexpr void reset() noexcept { m_wakeable_p = nullptr; m_wake_f = nullptr; }
@@ -37,4 +37,4 @@ private:
     void (*m_wake_f)(void *) noexcept = nullptr;
 };
 
-} // namespace lcf::win
+} // namespace lcf::win::utils

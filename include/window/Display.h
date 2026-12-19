@@ -1,111 +1,100 @@
 #pragma once
 
 #include <window/Window.h>
-#include <window/WindowEvent.h>
 #include <window/config/macros.h>
 #include <window/declarations/concepts.h>
 #include <window/declarations/enums.h>
 #include <window/declarations/structs.h>
-#include <window/details/DisplayHandle.h>
+#include <window/events.h>
+#include <window/export.h>
 #include <window/options.h>
-#include <window/utils/AnyLiveResizeObserverRef.h>
 #include <window/utils/AnyWakeableRef.h>
 #include <window/utils/EventDrainView.h>
+#include <window/utils/handle/SharedHandle.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <system_error>
-#include <type_traits>
 #include <utility>
 
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-template <event_type_c EventT = Event>
-class BasicDisplay;
+class Display;
 
-template <event_type_c EventT = Event>
-[[nodiscard]] std::expected<BasicDisplay<EventT>, std::error_code> make_display(const DisplayOptions & options = {}) noexcept;
+[[nodiscard]] LCF_WINDOW_API std::expected<Display, std::error_code> make_display(const DisplayOptions & options = {}) noexcept;
 
-// Zero-thread cooperative OS event dispatcher.
-// Owner-thread affinity: macOS AppKit requires Thread 0; Win32/Linux allow any fixed thread.
-// wake(), tryPopEvent(), and drainEvents() are thread-safe for off-thread consumption.
-template <event_type_c EventT>
-class BasicDisplay
+class Display
 {
-    friend std::expected<BasicDisplay<EventT>, std::error_code> make_display<EventT>(const DisplayOptions &) noexcept;
+    using live_resize_callback_t = void (*)(void *, WindowId, const ResizeEvent &) noexcept;
+
+    friend LCF_WINDOW_API std::expected<Display, std::error_code> make_display(const DisplayOptions &) noexcept;
 public:
     using clock_t = std::chrono::steady_clock;
-    using event_t = EventT;
+    using event_t = Event;
 public:
-    ~BasicDisplay() noexcept { m_handle.shutdown(); }
-    BasicDisplay() noexcept = default;
-    BasicDisplay(const BasicDisplay &) = delete;
-    BasicDisplay(BasicDisplay &&) noexcept = default;
-    BasicDisplay & operator=(const BasicDisplay &) = delete;
-    BasicDisplay & operator=(BasicDisplay && other) noexcept
+    ~Display() noexcept { (void)this->shutdown(); }
+    Display() noexcept = default;
+    Display(const Display &) = delete;
+    Display(Display &&) noexcept = default;
+    Display & operator=(const Display &) = delete;
+    Display & operator=(Display && other) noexcept
     {
         if (this != &other) {
-            m_handle.shutdown();
-            m_handle = std::move(other.m_handle);
+            (void)this->shutdown();
+            m_impl_sh = std::move(other.m_impl_sh);
         }
         return *this;
     }
-    explicit operator bool() const noexcept { return static_cast<bool>(m_handle); }
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl_sh); }
 public:
-    BackendKind getBackendKind() const noexcept { return m_handle.getBackendKind(); }
-    bool isOwnerThread() const noexcept { return m_handle.isOwnerThread(); }
-    std::size_t getActiveWindowCount() const noexcept { return m_handle.getActiveWindowCount(); }
-    std::size_t getMaxWindowCount() const noexcept { return m_handle.getMaxWindowCount(); }
-    std::expected<DisplayInfo, std::error_code> getPrimaryDisplay() const noexcept { return m_handle.getPrimaryDisplay(); }
-    std::size_t getDisplayCount() const noexcept { return m_handle.getDisplayCount(); }
-    std::expected<DisplayInfo, std::error_code> getDisplay(std::size_t index) const noexcept { return m_handle.getDisplay(index); }
-    std::span<DisplayInfo> queryDisplays(std::span<DisplayInfo> out) const noexcept { return m_handle.queryDisplays(out); }
-    [[nodiscard]] std::expected<Window, std::error_code> createWindow(const WindowOptions & options = {}) noexcept
+    LCF_WINDOW_API BackendKind getBackendKind() const noexcept;
+    LCF_WINDOW_API bool isOwnerThread() const noexcept;
+    LCF_WINDOW_API std::size_t getActiveWindowCount() const noexcept;
+    LCF_WINDOW_API std::size_t getMaxWindowCount() const noexcept;
+    LCF_WINDOW_API std::expected<MonitorInfo, std::error_code> getPrimaryMonitor() const noexcept;
+    LCF_WINDOW_API std::size_t getMonitorCount() const noexcept;
+    LCF_WINDOW_API std::expected<MonitorInfo, std::error_code> getMonitor(std::size_t index) const noexcept;
+    LCF_WINDOW_API std::span<MonitorInfo> queryMonitors(std::span<MonitorInfo> out) const noexcept;
+    [[nodiscard]] LCF_WINDOW_API std::expected<Window, std::error_code> createWindow(const WindowOptions & options = {}) noexcept;
+    LCF_WINDOW_API std::expected<std::size_t, std::error_code> dispatchOsEvents() noexcept;
+    // Invoked synchronously inside OS modal live-resize (e.g. Win32 WndProc). Keep handlers lock-free.
+    template <live_resize_handler_c Handler>
+    std::expected<std::size_t, std::error_code> dispatchOsEvents(Handler && on_live_resize) noexcept
     {
-        auto created = m_handle.createWindow(options);
-        if (not created) { return std::unexpected(created.error()); }
-        return Window {m_handle.share(), *created};
+        auto * handler_p = std::addressof(on_live_resize);
+        using handler_ptr_t = decltype(handler_p);
+        return this->dispatchOsEventsImpl(static_cast<void *>(std::addressof(handler_p)),
+            [](void * context_p, WindowId window_id, const ResizeEvent & event) noexcept {
+                std::invoke(**static_cast<handler_ptr_t *>(context_p), window_id, event);
+            });
     }
-    std::expected<std::size_t, std::error_code> dispatchOsEvents() noexcept { return m_handle.dispatchOsEvents(); }
-    std::error_code wait() noexcept { return m_handle.wait(); }
-    std::error_code waitUntil(clock_t::time_point deadline) noexcept { return m_handle.waitUntil(deadline); }
-    bool canWait() const noexcept { return m_handle.canWait(); }
-    void wake() noexcept { m_handle.wake(); }
-    void setWakeTarget(AnyWakeableRef wake_target) noexcept { m_handle.setWakeTarget(wake_target); }
-    void setLiveResizeObserver(AnyLiveResizeObserverRef observer) noexcept { m_handle.setLiveResizeObserver(observer); }
-    bool tryPopEvent(EventT & out) noexcept { return m_handle.tryPopEvent(out); }
-    std::optional<EventT> tryPopEvent() noexcept
-    {
-        EventT ev {};
-        if (not m_handle.tryPopEvent(ev)) { return std::nullopt; }
-        return ev;
-    }
-    std::span<EventT> drainEvents(std::span<EventT> out) noexcept { return m_handle.drainEvents(out); }
-    EventDrainView<EventT> drainEvents() noexcept { return EventDrainView<EventT> {*this}; }
-    EventDrainView<EventT> drainEvents(std::size_t max_count) noexcept { return EventDrainView<EventT> {*this, max_count}; }
-    bool hasPendingEvents() const noexcept { return m_handle.hasPendingEvents(); }
-    std::size_t getPendingEventCount() const noexcept { return m_handle.getPendingEventCount(); }
-    std::uint64_t getDroppedEventCount() const noexcept { return m_handle.getDroppedEventCount(); }
+    LCF_WINDOW_API std::error_code wait() noexcept;
+    LCF_WINDOW_API std::error_code waitUntil(clock_t::time_point deadline) noexcept;
+    LCF_WINDOW_API bool canWait() const noexcept;
+    LCF_WINDOW_API void wake() noexcept;
+    LCF_WINDOW_API void setWakeTarget(utils::AnyWakeableRef wake_target) noexcept;
+    LCF_WINDOW_API bool tryPopEvent(Event & out_event) noexcept;
+    LCF_WINDOW_API std::optional<Event> tryPopEvent() noexcept;
+    LCF_WINDOW_API std::span<Event> drainEvents(std::span<Event> out_events) noexcept;
+    utils::EventDrainView drainEvents() noexcept { return utils::EventDrainView {*this}; }
+    utils::EventDrainView drainEvents(std::size_t max_count) noexcept { return utils::EventDrainView {*this, max_count}; }
+    LCF_WINDOW_API bool hasPendingEvents() const noexcept;
+    LCF_WINDOW_API std::size_t getPendingEventCount() const noexcept;
+    LCF_WINDOW_API std::uint64_t getDroppedEventCount() const noexcept;
+    LCF_WINDOW_API std::error_code shutdown() noexcept;
 private:
-    explicit BasicDisplay(details::DisplayHandle handle) noexcept : m_handle(std::move(handle)) {}
+    explicit Display(utils::SharedHandle<details::DisplayImpl *> impl_sh) noexcept : m_impl_sh(std::move(impl_sh)) {}
 private:
-    details::DisplayHandle m_handle {};
+    LCF_WINDOW_API std::expected<std::size_t, std::error_code> dispatchOsEventsImpl(void * context_p, live_resize_callback_t callback_f) noexcept;
+private:
+    utils::SharedHandle<details::DisplayImpl *> m_impl_sh {};
 };
-
-using Display = BasicDisplay<Event>;
-using TimedDisplay = BasicDisplay<TimedEvent>;
-
-template <event_type_c EventT>
-[[nodiscard]] std::expected<BasicDisplay<EventT>, std::error_code> make_display(const DisplayOptions & options) noexcept
-{
-    auto handle = details::DisplayHandle::create(options, std::type_identity<EventT> {});
-    if (not handle) { return std::unexpected(handle.error()); }
-    return BasicDisplay<EventT> {std::move(*handle)};
-}
 
 } // namespace lcf::win

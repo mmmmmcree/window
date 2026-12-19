@@ -2,7 +2,8 @@
 
 #include "platform/platform.h"
 
-#include <window/utils/UniqueHandle.h>
+#include <window/utils/handle/BorrowedHandle.h>
+#include <window/utils/handle/UniqueHandle.h>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <optional>
 #include <ranges>
 #include <string_view>
 
@@ -45,55 +47,57 @@ using CreateWaitableTimerExWFn = HANDLE(WINAPI *)(LPSECURITY_ATTRIBUTES, LPCWSTR
 
 struct Win32DisplayData;
 
-struct WindowHandleTraits
+struct window_handle_traits
 {
-    static constexpr HWND invalid() noexcept { return nullptr; }
-    static void close(HWND hwnd) noexcept
+    static constexpr bool is_dereferenceable = false;
+    static void destroy(HWND hwnd) noexcept
     {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         DestroyWindow(hwnd);
     }
 };
 
-struct KernelHandleTraits
+struct kernel_handle_traits
 {
-    static constexpr HANDLE invalid() noexcept { return nullptr; }
-    static void close(HANDLE handle) noexcept { CloseHandle(handle); }
+    static constexpr bool is_dereferenceable = false;
+    static void destroy(HANDLE handle) noexcept { CloseHandle(handle); }
 };
 
-struct ModuleHandleTraits
+struct module_handle_traits
 {
-    static constexpr HMODULE invalid() noexcept { return nullptr; }
-    static void close(HMODULE module) noexcept { FreeLibrary(module); }
+    static constexpr bool is_dereferenceable = false;
+    static void destroy(HMODULE module) noexcept { FreeLibrary(module); }
 };
 
-struct ScreenDcTraits
+struct screen_dc_traits
 {
-    static constexpr HDC invalid() noexcept { return nullptr; }
-    static void close(HDC hdc) noexcept { ReleaseDC(nullptr, hdc); }
+    static constexpr bool is_dereferenceable = false;
+    static void destroy(HDC hdc) noexcept { ReleaseDC(nullptr, hdc); }
 };
 
-using UniqueHwnd = UniqueHandle<HWND, WindowHandleTraits>;
-using UniqueKernelHandle = UniqueHandle<HANDLE, KernelHandleTraits>;
-using UniqueHmodule = UniqueHandle<HMODULE, ModuleHandleTraits>;
-using UniqueScreenDc = UniqueHandle<HDC, ScreenDcTraits>;
+using UniqueHwnd = utils::UniqueHandle<HWND, window_handle_traits>;
+using UniqueKernelHandle = utils::UniqueHandle<HANDLE, kernel_handle_traits>;
+using UniqueHmodule = utils::UniqueHandle<HMODULE, module_handle_traits>;
+using UniqueScreenDc = utils::UniqueHandle<HDC, screen_dc_traits>;
 
 struct Win32WindowData
 {
-    Win32DisplayData * m_display_p = nullptr;
-    DisplayHost m_host {};
-    UniqueHwnd m_hwnd {};
+    Win32WindowData(Win32DisplayData & display, DisplayHost host, WindowSlotIndex slot_index, WindowId id) noexcept :
+        m_display(display), m_host(host), m_id(id), m_slot_index(slot_index) {}
+
+    Win32DisplayData & m_display;
+    DisplayHost m_host;
+    UniqueHwnd m_hwnd_uh {};
     WindowId m_id = WindowId::eInvalid;
-    std::uint32_t m_slot_index = 0;
+    WindowSlotIndex m_slot_index {};
     WindowStateSnapshot m_state {};
     WINDOWPLACEMENT m_saved_placement {};
     DWORD m_saved_style = WS_OVERLAPPEDWINDOW;
     DWORD m_saved_ex_style = WS_EX_APPWINDOW;
     bool m_has_saved_placement = false;
-    LogicalSize m_min_size {};
-    LogicalSize m_max_size {};
-    bool m_has_min_size = false;
-    bool m_has_max_size = false;
+    bool m_fullscreen_style_active = false;
+    std::optional<LogicalSize> m_min_size {};
+    std::optional<LogicalSize> m_max_size {};
     bool m_resizable = true;
     bool m_borderless = false;
     MouseButtonFlags m_mouse_buttons = MouseButtonFlags::eNone;
@@ -114,12 +118,14 @@ struct Win32WindowData
 
 struct Win32DisplayData
 {
-    DisplayHost m_host {};
+    explicit Win32DisplayData(DisplayHost host) noexcept : m_host(host) {}
+
+    DisplayHost m_host;
     HINSTANCE m_hinstance = nullptr;
-    UniqueHmodule m_shcore_dll {};
+    UniqueHmodule m_shcore_dll_uh {};
     ATOM m_class_atom = 0;
     std::atomic<HWND> m_wake_hwnd {nullptr};
-    UniqueKernelHandle m_waitable_timer {};
+    UniqueKernelHandle m_waitable_timer_uh {};
     DWORD m_owner_tid = 0;
     std::array<wchar_t, 48> m_class_name {};
     GetDpiForWindowFn m_get_dpi_for_window = nullptr;
@@ -142,14 +148,36 @@ inline const Win32DisplayData & display_of(const PlatformDisplayStorage & storag
 inline Win32WindowData & window_of(PlatformWindowStorage & storage) noexcept
 { return *std::launder(reinterpret_cast<Win32WindowData *>(storage.m_bytes)); }
 
+constexpr float sanitize_scale(float scale) noexcept
+{
+    if (scale > 0.0f) { return scale; }
+    return 1.0f;
+}
+
+constexpr float dpi_to_scale(UINT dpi) noexcept
+{
+    if (dpi > 0u) { return static_cast<float>(dpi) / 96.0f; }
+    return 1.0f;
+}
+
+constexpr PixelSize rect_pixel_size(const RECT & rect) noexcept
+{
+    return {
+        static_cast<std::uint32_t>(std::max<LONG>(0, rect.right - rect.left)),
+        static_cast<std::uint32_t>(std::max<LONG>(0, rect.bottom - rect.top)),
+    };
+}
+
 constexpr DWORD compute_windowed_style(bool resizable, bool borderless) noexcept
 {
     if (borderless) {
-        return WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS
-            | (resizable ? (WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX) : 0u);
+        DWORD style = WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+        if (resizable) { style |= WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX; }
+        return style;
     }
-    return WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS
-        | (resizable ? (WS_THICKFRAME | WS_MAXIMIZEBOX) : 0u);
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+    if (resizable) { style |= WS_THICKFRAME | WS_MAXIMIZEBOX; }
+    return style;
 }
 
 inline UINT query_monitor_dpi(const Win32DisplayData & display, HMONITOR monitor) noexcept
@@ -158,8 +186,8 @@ inline UINT query_monitor_dpi(const Win32DisplayData & display, HMONITOR monitor
         UINT dpi_x = 96, dpi_y = 96;
         if (SUCCEEDED(display.m_get_dpi_for_monitor(monitor, 0, &dpi_x, &dpi_y)) and dpi_x > 0) { return dpi_x; }
     }
-    if (UniqueScreenDc hdc {GetDC(nullptr)}; hdc) {
-        if (const int dpi = GetDeviceCaps(hdc.get(), LOGPIXELSX); dpi > 0) { return static_cast<UINT>(dpi); }
+    if (UniqueScreenDc hdc_uh {GetDC(nullptr)}; hdc_uh) {
+        if (const int dpi = GetDeviceCaps(hdc_uh.get(), LOGPIXELSX); dpi > 0) { return static_cast<UINT>(dpi); }
     }
     return 96u;
 }
@@ -174,28 +202,27 @@ inline UINT query_window_dpi(const Win32DisplayData & display, HWND hwnd) noexce
 
 inline bool adjust_rect_for_dpi(const Win32DisplayData & display, RECT & rect, DWORD style, DWORD ex_style, UINT dpi) noexcept
 {
-    return display.m_adjust_window_rect_for_dpi
-        ? display.m_adjust_window_rect_for_dpi(&rect, style, FALSE, ex_style, dpi) != FALSE
-        : AdjustWindowRectEx(&rect, style, FALSE, ex_style) != FALSE;
+    if (display.m_adjust_window_rect_for_dpi) {
+        return display.m_adjust_window_rect_for_dpi(&rect, style, FALSE, ex_style, dpi) != FALSE;
+    }
+    return AdjustWindowRectEx(&rect, style, FALSE, ex_style) != FALSE;
 }
 
 inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) noexcept
 {
-    const float scaled = std::round(static_cast<float>(logical) * scale);
-    return scaled < 1.0f ? 1u : static_cast<std::uint32_t>(scaled);
+    return static_cast<std::uint32_t>(std::max(1.0f, std::round(static_cast<float>(logical) * scale)));
 }
 
 inline std::uint32_t scale_pixel_to_logical(std::uint32_t pixel, float scale) noexcept
 {
     if (pixel == 0u) { return 0u; }
-    const float rounded = std::round(scale > 0.0f ? (static_cast<float>(pixel) / scale) : static_cast<float>(pixel));
-    return rounded < 1.0f ? 1u : static_cast<std::uint32_t>(rounded);
+    return static_cast<std::uint32_t>(std::max(1.0f, std::round(static_cast<float>(pixel) / sanitize_scale(scale))));
 }
 
 inline std::size_t utf8_to_utf16(std::string_view utf8, wchar_t * dst, std::size_t dst_cap) noexcept
 {
     if (dst_cap == 0u) { return 0u; }
-    if (utf8.empty()) { dst[0] = L'\0'; return 0u; }
+    if (dst_cap == 1u or utf8.empty()) { dst[0] = L'\0'; return 0u; }
     const int max_dst = static_cast<int>(std::min<std::size_t>(dst_cap - 1u, static_cast<std::size_t>(std::numeric_limits<int>::max())));
     const std::size_t initial_len = std::min<std::size_t>(utf8.size(), static_cast<std::size_t>(std::numeric_limits<int>::max()));
     const auto try_convert = [&](std::size_t byte_len) noexcept -> int {
@@ -225,9 +252,10 @@ inline std::size_t utf8_to_utf16(std::string_view utf8, wchar_t * dst, std::size
     }
     if (written <= 0) {
         const auto prefix = utf8.substr(0u, static_cast<std::size_t>(max_dst));
-        stdr::transform(prefix, dst, [](char c) noexcept {
-            const auto uc = static_cast<unsigned char>(c);
-            return uc < 0x80u ? static_cast<wchar_t>(uc) : L'?';
+        stdr::transform(prefix, dst, [](char ch) noexcept {
+            const auto byte = static_cast<unsigned char>(ch);
+            if (byte < 0x80u) { return static_cast<wchar_t>(byte); }
+            return L'?';
         });
         dst[prefix.size()] = L'\0';
         return prefix.size();
@@ -236,61 +264,54 @@ inline std::size_t utf8_to_utf16(std::string_view utf8, wchar_t * dst, std::size
     return static_cast<std::size_t>(written);
 }
 
-inline DisplayInfo build_display_info(const Win32DisplayData & display, HMONITOR monitor, std::uint32_t id) noexcept
+inline MonitorInfo build_monitor_info(const Win32DisplayData & display, HMONITOR monitor, std::uint32_t id) noexcept
 {
-    DisplayInfo info {};
+    MonitorInfo info {};
     info.m_id = id;
-    MONITORINFOEXW mi {};
-    mi.cbSize = sizeof(mi);
-    if (GetMonitorInfoW(monitor, &mi)) {
-        info.m_origin = {static_cast<std::int32_t>(mi.rcMonitor.left), static_cast<std::int32_t>(mi.rcMonitor.top)};
-        info.m_pixel_size = {
-            static_cast<std::uint32_t>(std::max<LONG>(0, mi.rcMonitor.right - mi.rcMonitor.left)),
-            static_cast<std::uint32_t>(std::max<LONG>(0, mi.rcMonitor.bottom - mi.rcMonitor.top)),
-        };
-        info.m_work_origin = {static_cast<std::int32_t>(mi.rcWork.left), static_cast<std::int32_t>(mi.rcWork.top)};
-        info.m_work_size = {
-            static_cast<std::uint32_t>(std::max<LONG>(0, mi.rcWork.right - mi.rcWork.left)),
-            static_cast<std::uint32_t>(std::max<LONG>(0, mi.rcWork.bottom - mi.rcWork.top)),
-        };
-        info.m_is_primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0u;
-        DEVMODEW dm {};
-        dm.dmSize = sizeof(dm);
-        if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) and dm.dmDisplayFrequency > 1u) {
-            info.m_refresh_rate_hz = static_cast<float>(dm.dmDisplayFrequency);
+    MONITORINFOEXW monitor_info {};
+    monitor_info.cbSize = sizeof(monitor_info);
+    if (GetMonitorInfoW(monitor, &monitor_info)) {
+        info.m_origin = {static_cast<std::int32_t>(monitor_info.rcMonitor.left), static_cast<std::int32_t>(monitor_info.rcMonitor.top)};
+        info.m_pixel_size = rect_pixel_size(monitor_info.rcMonitor);
+        info.m_work_origin = {static_cast<std::int32_t>(monitor_info.rcWork.left), static_cast<std::int32_t>(monitor_info.rcWork.top)};
+        info.m_work_size = rect_pixel_size(monitor_info.rcWork);
+        info.m_is_primary = (monitor_info.dwFlags & MONITORINFOF_PRIMARY) != 0u;
+        DEVMODEW dev_mode {};
+        dev_mode.dmSize = sizeof(dev_mode);
+        if (EnumDisplaySettingsW(monitor_info.szDevice, ENUM_CURRENT_SETTINGS, &dev_mode) and dev_mode.dmDisplayFrequency > 1u) {
+            info.m_refresh_rate_hz = static_cast<float>(dev_mode.dmDisplayFrequency);
         }
     }
-    const float scale = static_cast<float>(query_monitor_dpi(display, monitor)) / 96.0f;
+    const float scale = dpi_to_scale(query_monitor_dpi(display, monitor));
     info.m_scale = {scale, scale};
     return info;
 }
 
-inline void publish_state(Win32WindowData & win) noexcept
+inline void publish_state(Win32WindowData & window_data) noexcept
 {
-    if (win.m_host) { win.m_host.storeWindowState(win.m_slot_index, win.m_state); }
+    window_data.m_host.storeWindowState(window_data.m_slot_index, window_data.m_state);
 }
 
-inline void emit_event(Win32WindowData & win, EventPayload payload) noexcept
+inline void emit_event(Win32WindowData & window_data, EventPayload payload) noexcept
 {
-    if (win.m_suppress_events or not win.m_host) { return; }
-    win.m_host.pushEvent(Event {.m_window_id = win.m_id, .m_payload = payload});
+    if (window_data.m_suppress_events) { return; }
+    window_data.m_host.pushEvent(Event {.m_window_id = window_data.m_id, .m_payload = payload});
 }
 
-inline void refresh_client_geometry(Win32WindowData & win) noexcept
+inline void refresh_client_geometry(Win32WindowData & window_data) noexcept
 {
-    const HWND hwnd = win.m_hwnd.get();
+    const HWND hwnd = window_data.m_hwnd_uh.get();
     if (not hwnd) { return; }
     RECT client {};
     if (GetClientRect(hwnd, &client)) {
-        const auto pw = static_cast<std::uint32_t>(std::max<LONG>(0, client.right - client.left));
-        const auto ph = static_cast<std::uint32_t>(std::max<LONG>(0, client.bottom - client.top));
-        const float scale = win.m_state.m_scale.m_x > 0.0f ? win.m_state.m_scale.m_x : 1.0f;
-        win.m_state.m_pixel_size = {pw, ph};
-        win.m_state.m_logical_size = {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
+        const PixelSize pixel_size = rect_pixel_size(client);
+        const float scale = sanitize_scale(window_data.m_state.m_scale.m_x);
+        window_data.m_state.m_pixel_size = pixel_size;
+        window_data.m_state.m_logical_size = {scale_pixel_to_logical(pixel_size.m_width, scale), scale_pixel_to_logical(pixel_size.m_height, scale)};
     }
     POINT origin {0, 0};
     if (ClientToScreen(hwnd, &origin)) {
-        win.m_state.m_position = {static_cast<std::int32_t>(origin.x), static_cast<std::int32_t>(origin.y)};
+        window_data.m_state.m_position = {static_cast<std::int32_t>(origin.x), static_cast<std::int32_t>(origin.y)};
     }
 }
 

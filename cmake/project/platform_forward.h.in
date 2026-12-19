@@ -1,0 +1,3 @@
+#pragma once
+
+#include <window/platform/@_platform_dir@/@_platform_header@>

@@ -71,21 +71,22 @@ inline constexpr auto k_evdev_key_table = make_evdev_key_table();
 
 constexpr KeyCode evdev_to_key_code(std::uint32_t evdev_code) noexcept
 {
-    return evdev_code < k_evdev_key_table.size() ? k_evdev_key_table[evdev_code] : KeyCode::eUnknown;
+    if (evdev_code < k_evdev_key_table.size()) { return k_evdev_key_table[evdev_code]; }
+    return KeyCode::eUnknown;
 }
 
-constexpr KeyModFlags key_code_to_mod_flag(KeyCode key) noexcept
+constexpr KeyModifierFlags key_code_to_mod_flag(KeyCode key) noexcept
 {
     switch (key) {
         case KeyCode::eLeftShift:
-        case KeyCode::eRightShift: { return KeyModFlags::eShift; }
+        case KeyCode::eRightShift: { return KeyModifierFlags::eShift; }
         case KeyCode::eLeftControl:
-        case KeyCode::eRightControl: { return KeyModFlags::eControl; }
+        case KeyCode::eRightControl: { return KeyModifierFlags::eControl; }
         case KeyCode::eLeftAlt:
-        case KeyCode::eRightAlt: { return KeyModFlags::eAlt; }
+        case KeyCode::eRightAlt: { return KeyModifierFlags::eAlt; }
         case KeyCode::eLeftSuper:
-        case KeyCode::eRightSuper: { return KeyModFlags::eSuper; }
-        default: { return KeyModFlags::eNone; }
+        case KeyCode::eRightSuper: { return KeyModifierFlags::eSuper; }
+        default: { return KeyModifierFlags::eNone; }
     }
 }
 

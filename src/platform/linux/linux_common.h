@@ -110,30 +110,34 @@ inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) 
 inline std::uint32_t scale_pixel_to_logical(std::uint32_t pixel, float scale) noexcept
 {
     if (pixel == 0u) { return 0u; }
-    const double s = scale > 0.0f ? static_cast<double>(scale) : 1.0;
+    double s = 1.0;
+    if (scale > 0.0f) { s = static_cast<double>(scale); }
     return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(pixel) / s)));
 }
 
-inline DisplayInfo make_fallback_display_info() noexcept
+inline MonitorInfo make_fallback_display_info() noexcept
 {
-    return DisplayInfo {
+    return MonitorInfo {
         .m_id = 0u,
         .m_origin = {0, 0},
-        .m_pixel_size = config::k_fallback_display_pixel_size,
+        .m_pixel_size = config::k_fallback_monitor_pixel_size,
         .m_work_origin = {0, 0},
-        .m_work_size = config::k_fallback_display_pixel_size,
+        .m_work_size = config::k_fallback_monitor_pixel_size,
         .m_scale = {1.0f, 1.0f},
         .m_refresh_rate_hz = 60.0f,
         .m_is_primary = true,
     };
 }
 
-inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, const DisplayInfo & primary) noexcept
+inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, const MonitorInfo & primary) noexcept
 {
     if (const auto ratio = options.getSizeRatio()) {
-        const float scale = primary.m_scale.m_x > 0.0f ? primary.m_scale.m_x : 1.0f;
-        const std::uint32_t work_w = primary.m_work_size.m_width > 0u ? primary.m_work_size.m_width : primary.m_pixel_size.m_width;
-        const std::uint32_t work_h = primary.m_work_size.m_height > 0u ? primary.m_work_size.m_height : primary.m_pixel_size.m_height;
+        float scale = 1.0f;
+        if (primary.m_scale.m_x > 0.0f) { scale = primary.m_scale.m_x; }
+        std::uint32_t work_w = primary.m_pixel_size.m_width;
+        if (primary.m_work_size.m_width > 0u) { work_w = primary.m_work_size.m_width; }
+        std::uint32_t work_h = primary.m_pixel_size.m_height;
+        if (primary.m_work_size.m_height > 0u) { work_h = primary.m_work_size.m_height; }
         const auto pw = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_w) * ratio->first)));
         const auto ph = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_h) * ratio->second)));
         return {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
@@ -141,37 +145,39 @@ inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, c
     return options.getLogicalSize();
 }
 
-constexpr char key_code_to_ascii(KeyCode key, KeyModFlags mods) noexcept
+constexpr char key_code_to_ascii(KeyCode key, KeyModifierFlags modifiers) noexcept
 {
-    if (has_any_flags(mods, KeyModFlags::eControl | KeyModFlags::eAlt | KeyModFlags::eSuper)) { return '\0'; }
-    const bool shift = has_flags(mods, KeyModFlags::eShift);
-    const bool caps = has_flags(mods, KeyModFlags::eCapsLock);
+    if (utils::has_any_flags(modifiers, KeyModifierFlags::eControl | KeyModifierFlags::eAlt | KeyModifierFlags::eSuper)) { return '\0'; }
+    const bool shift = utils::has_flags(modifiers, KeyModifierFlags::eShift);
+    const bool caps = utils::has_flags(modifiers, KeyModifierFlags::eCapsLock);
     const auto u = std::to_underlying(key);
     if (u >= std::to_underlying(KeyCode::eA) and u <= std::to_underlying(KeyCode::eZ)) {
-        const char base = (shift != caps) ? 'A' : 'a';
+        char base = 'a';
+        if (shift != caps) { base = 'A'; }
         return static_cast<char>(base + (u - std::to_underlying(KeyCode::eA)));
     }
     if (u >= std::to_underlying(KeyCode::eDigit0) and u <= std::to_underlying(KeyCode::eDigit9)) {
         constexpr std::array<char, 10> k_shifted {')', '!', '@', '#', '$', '%', '^', '&', '*', '('};
         const auto idx = static_cast<std::size_t>(u - std::to_underlying(KeyCode::eDigit0));
-        return shift ? k_shifted[idx] : static_cast<char>('0' + idx);
+        if (shift) { return k_shifted[idx]; }
+        return static_cast<char>('0' + idx);
     }
     if (u >= std::to_underlying(KeyCode::eKp0) and u <= std::to_underlying(KeyCode::eKp9)) {
         return static_cast<char>('0' + (u - std::to_underlying(KeyCode::eKp0)));
     }
     switch (key) {
         case KeyCode::eSpace: { return ' '; }
-        case KeyCode::eMinus: { return shift ? '_' : '-'; }
-        case KeyCode::eEqual: { return shift ? '+' : '='; }
-        case KeyCode::eLeftBracket: { return shift ? '{' : '['; }
-        case KeyCode::eRightBracket: { return shift ? '}' : ']'; }
-        case KeyCode::eBackslash: { return shift ? '|' : '\\'; }
-        case KeyCode::eSemicolon: { return shift ? ':' : ';'; }
-        case KeyCode::eApostrophe: { return shift ? '"' : '\''; }
-        case KeyCode::eGrave: { return shift ? '~' : '`'; }
-        case KeyCode::eComma: { return shift ? '<' : ','; }
-        case KeyCode::ePeriod: { return shift ? '>' : '.'; }
-        case KeyCode::eSlash: { return shift ? '?' : '/'; }
+        case KeyCode::eMinus: { if (shift) { return '_'; } return '-'; }
+        case KeyCode::eEqual: { if (shift) { return '+'; } return '='; }
+        case KeyCode::eLeftBracket: { if (shift) { return '{'; } return '['; }
+        case KeyCode::eRightBracket: { if (shift) { return '}'; } return ']'; }
+        case KeyCode::eBackslash: { if (shift) { return '|'; } return '\\'; }
+        case KeyCode::eSemicolon: { if (shift) { return ':'; } return ';'; }
+        case KeyCode::eApostrophe: { if (shift) { return '"'; } return '\''; }
+        case KeyCode::eGrave: { if (shift) { return '~'; } return '`'; }
+        case KeyCode::eComma: { if (shift) { return '<'; } return ','; }
+        case KeyCode::ePeriod: { if (shift) { return '>'; } return '.'; }
+        case KeyCode::eSlash: { if (shift) { return '?'; } return '/'; }
         case KeyCode::eKpDecimal: { return '.'; }
         case KeyCode::eKpDivide: { return '/'; }
         case KeyCode::eKpMultiply: { return '*'; }
@@ -182,14 +188,14 @@ constexpr char key_code_to_ascii(KeyCode key, KeyModFlags mods) noexcept
     }
 }
 
-inline void emit_ascii_text(DisplayHost host, WindowId id, KeyCode key, KeyModFlags mods) noexcept
+inline void emit_ascii_text(DisplayHost host, WindowId id, KeyCode key, KeyModifierFlags modifiers) noexcept
 {
-    const char ch = key_code_to_ascii(key, mods);
-    if (ch == '\0' or not host) { return; }
-    TextInputEvent ev {};
-    ev.m_utf8[0] = ch;
-    ev.m_length = 1u;
-    host.pushEvent(Event {.m_window_id = id, .m_payload = ev});
+    const char ch = key_code_to_ascii(key, modifiers);
+    if (ch == '\0') { return; }
+    TextInputEvent event {};
+    event.m_utf8[0] = ch;
+    event.m_length = 1u;
+    host.pushEvent(Event {.m_window_id = id, .m_payload = event});
 }
 
 } // namespace lcf::win::details::platform::linux_detail

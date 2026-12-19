@@ -1,6 +1,7 @@
 # Library-private platform sources and compilation settings; keep OS headers strictly out of public headers.
 block(PROPAGATE lib_package_dependencies)
     if(WIN32)
+        set(_platform_dir win32)
         file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
             RELATIVE "${lib_root}"
             "${lib_root}/src/platform/win32/*.cpp")
@@ -16,6 +17,7 @@ block(PROPAGATE lib_package_dependencies)
             gdi32
         )
     elseif(APPLE)
+        set(_platform_dir macos)
         file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
             RELATIVE "${lib_root}"
             "${lib_root}/src/platform/macos/*.cpp"
@@ -38,6 +40,7 @@ block(PROPAGATE lib_package_dependencies)
             OBJCXX_EXTENSIONS OFF
         )
     elseif(UNIX)
+        set(_platform_dir linux)
         file(GLOB_RECURSE _platform_sources CONFIGURE_DEPENDS
             RELATIVE "${lib_root}"
             "${lib_root}/src/platform/linux/*.cpp")
@@ -48,4 +51,22 @@ block(PROPAGATE lib_package_dependencies)
     else()
         message(FATAL_ERROR "Unsupported platform for lcf::win.")
     endif()
+
+    file(GLOB_RECURSE _platform_headers CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/include/${lib_name}/platform/${_platform_dir}/*.h")
+    target_sources(${lib_target} PUBLIC
+        FILE_SET HEADERS BASE_DIRS include FILES ${_platform_headers})
+
+    set(_generated_platform_headers)
+    foreach(_platform_header IN ITEMS options.h WindowHandle.h)
+        set(_generated_header "${CMAKE_CURRENT_BINARY_DIR}/include/${lib_name}/platform/${_platform_header}")
+        configure_file(
+            "${lib_root}/cmake/project/platform_forward.h.in"
+            "${_generated_header}"
+            @ONLY)
+        list(APPEND _generated_platform_headers "${_generated_header}")
+    endforeach()
+    target_sources(${lib_target} PUBLIC
+        FILE_SET HEADERS BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/include" FILES ${_generated_platform_headers})
 endblock()
