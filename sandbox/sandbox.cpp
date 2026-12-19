@@ -33,7 +33,7 @@ int main()
     std::cout << std::format(
         "Sandbox window id={} pixel={}x{} logical={}x{} pos=({}, {}) scale={} epoch={}\n",
         std::to_underlying(window.getId()), pw, ph, lw, lh, x, y,
-        snap.getScale().getX(), snap.getResizeEpoch());
+        snap.getContentScale().getX(), snap.getResizeEpoch());
 
     const auto dispatched = display.dispatchOsEvents();
     if (not dispatched) {

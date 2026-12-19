@@ -48,6 +48,17 @@ constexpr std::string_view cursor_mode_name(win::CursorMode mode) noexcept
     return idx < k_names.size() ? k_names[idx] : "Unknown";
 }
 
+constexpr std::string_view window_mode_name(win::WindowMode mode) noexcept
+{
+    switch (mode) {
+        case win::WindowMode::eWindowed: return "Windowed";
+        case win::WindowMode::eMinimized: return "Minimized";
+        case win::WindowMode::eMaximized: return "Maximized";
+        case win::WindowMode::eFullscreen: return "Fullscreen";
+    }
+    return "Unknown";
+}
+
 } // namespace
 
 int main(int argc, char ** argv)
@@ -58,10 +69,10 @@ int main(int argc, char ** argv)
     ConsumerWakeSignal consumer_wake {};
     LiveResizeMonitor resize_monitor {};
     win::DisplayOptions options;
-    options.setMaxWindows(4).setEventQueueCapacity(512).setWakeTarget(consumer_wake).setLiveResizeObserver(resize_monitor);
+    options.setMaxWindows(4).setEventQueueCapacity(512).setWakeTarget(consumer_wake);
 
-    const auto req = win::storage_requirements_of<win::Display>(options);
-    std::vector<std::byte> backing_storage(req.getSizeBytes() + req.getAlignment());
+    const auto storage_requirements = win::utils::storage_requirements_of<win::Display>(options);
+    std::vector<std::byte> backing_storage(storage_requirements.getSizeBytes() + storage_requirements.getAlignment());
     std::pmr::monotonic_buffer_resource pool {backing_storage.data(), backing_storage.size(), std::pmr::null_memory_resource()};
     options.setMemoryResource(pool);
 
@@ -81,14 +92,14 @@ int main(int argc, char ** argv)
     const auto [pw, ph] = snap.getPixelSize();
     const auto [lw, lh] = snap.getLogicalSize();
     std::cout << std::format("Created window id={} pixel={}x{} logical={}x{} scale={}\n",
-        std::to_underlying(window.getId()), pw, ph, lw, lh, snap.getScale().getX());
+        std::to_underlying(window.getId()), pw, ph, lw, lh, snap.getContentScale().getX());
     if (smoke_mode) { (void)display.dispatchOsEvents(); std::cout << "Smoke test succeeded.\n"; return 0; }
 
     std::atomic<bool> running {true};
     std::atomic<bool> toggle_fullscreen_req {false};
     std::atomic<int> requested_cursor_mode {-1};
 
-    const auto process_event = [&](const win::Event & ev) {
+    const auto process_event = [&](const win::Event & event) {
         std::visit([&](const auto & payload) {
             using T = std::decay_t<decltype(payload)>;
             if constexpr (std::is_same_v<T, win::CloseRequestedEvent>) {
@@ -97,9 +108,9 @@ int main(int argc, char ** argv)
                 display.wake();
             } else if constexpr (std::is_same_v<T, win::ResizeEvent>) {
                 const auto [w, h] = payload.getPixelSize();
-                std::cout << std::format("[Resize] pixel={}x{} epoch={}\n", w, h, payload.getEpoch());
+                std::cout << std::format("[Resize] pixel={}x{} epoch={}\n", w, h, payload.getResizeEpoch());
             } else if constexpr (std::is_same_v<T, win::DpiChangedEvent>) {
-                std::cout << std::format("[DpiChanged] scale={}\n", payload.getScale().getX());
+                std::cout << std::format("[DpiChanged] scale={}\n", payload.getContentScale().getX());
             } else if constexpr (std::is_same_v<T, win::FocusGainedEvent>) {
                 std::cout << "[FocusGained]\n";
             } else if constexpr (std::is_same_v<T, win::FocusLostEvent>) {
@@ -123,10 +134,12 @@ int main(int argc, char ** argv)
                 std::cout << std::format("[MouseUp] btn={} ({}, {})\n", std::to_underlying(payload.getButton()), payload.getX(), payload.getY());
             } else if constexpr (std::is_same_v<T, win::MouseScrollEvent>) {
                 std::cout << std::format("[Scroll] dx={} dy={}\n", payload.getDeltaX(), payload.getDeltaY());
+            } else if constexpr (std::is_same_v<T, win::WindowModeChangedEvent>) {
+                std::cout << std::format("[WindowMode] {}\n", window_mode_name(payload.getMode()));
             } else if constexpr (std::is_same_v<T, win::CursorModeChangedEvent>) {
                 std::cout << std::format("[CursorMode] {}\n", cursor_mode_name(payload.getMode()));
             }
-        }, ev.getPayload());
+        }, event.getPayload());
     };
 
     std::thread consumer_thread([&] {
@@ -139,9 +152,11 @@ int main(int argc, char ** argv)
     });
 
     while (running.load(std::memory_order_acquire)) {
-        (void)display.dispatchOsEvents();
+        (void)display.dispatchOsEvents([&](win::WindowId id, const win::ResizeEvent & event) noexcept {
+            resize_monitor.onLiveResize(id, event);
+        });
         if (toggle_fullscreen_req.exchange(false, std::memory_order_acq_rel)) {
-            window.setWindowMode(window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen);
+            window.setMode(window.getStateSnapshot().isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eFullscreen);
         }
         if (const int next_cursor = requested_cursor_mode.exchange(-1, std::memory_order_acq_rel); next_cursor >= 0) {
             window.setCursorMode(static_cast<win::CursorMode>(next_cursor));
