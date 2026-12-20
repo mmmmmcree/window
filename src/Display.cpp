@@ -28,17 +28,17 @@ Result query_owner_impl(utils::BorrowedHandle<const details::DisplayImpl *> impl
 }
 
 template <typename Fn>
-std::error_code with_owner_display(utils::BorrowedHandle<details::DisplayImpl *> impl_bh, bool reject_shutdown, Fn && fn) noexcept
+std::error_code with_owner_display(utils::BorrowedHandle<details::DisplayImpl *> impl_bh, Fn && fn) noexcept
 {
-    if (const auto ec = details::check_owner_display(impl_bh, reject_shutdown)) { return ec; }
+    if (const auto ec = details::check_owner_display(impl_bh)) { return ec; }
     return fn(*impl_bh);
 }
 
 template <typename Impl, typename Fn>
 requires std::same_as<std::remove_const_t<Impl>, details::DisplayImpl>
-std::invoke_result_t<Fn, Impl &> with_owner_display_expected(utils::BorrowedHandle<Impl *> impl_bh, Fn && fn, bool reject_shutdown = false) noexcept
+std::invoke_result_t<Fn, Impl &> with_owner_display_expected(utils::BorrowedHandle<Impl *> impl_bh, Fn && fn) noexcept
 {
-    if (const auto ec = details::check_owner_display(impl_bh, reject_shutdown)) { return std::unexpected(ec); }
+    if (const auto ec = details::check_owner_display(impl_bh)) { return std::unexpected(ec); }
     return fn(*impl_bh);
 }
 
@@ -47,9 +47,9 @@ std::invoke_result_t<Fn, Impl &> with_owner_display_expected(utils::BorrowedHand
 std::error_code Display::shutdown() noexcept
 {
     if (not m_impl_sh) { return {}; }
-    const auto ec = m_impl_sh->shutdownOnOwnerThread();
-    if (not ec) { m_impl_sh.reset(); }
-    return ec;
+    if (const auto ec = m_impl_sh->shutdownOnOwnerThread()) { return ec; }
+    m_impl_sh.reset();
+    return {};
 }
 
 BackendKind Display::getBackendKind() const noexcept
@@ -113,7 +113,7 @@ std::expected<Window, std::error_code> Display::createWindow(const WindowOptions
 {
     auto created = with_owner_display_expected(m_impl_sh.borrow(), [&options](auto & impl) noexcept {
         return impl.createWindow(options);
-    }, true);
+    });
     if (not created) { return std::unexpected(created.error()); }
     return Window {m_impl_sh, created->m_slot_index, created->m_id, created->m_native_handle};
 }
@@ -135,14 +135,14 @@ std::expected<std::size_t, std::error_code> Display::dispatchOsEventsImpl(void *
 
 std::error_code Display::wait() noexcept
 {
-    return with_owner_display(m_impl_sh.borrow(), false, [](auto & impl) noexcept {
+    return with_owner_display(m_impl_sh.borrow(), [](auto & impl) noexcept {
         return details::platform::wait_until(impl.m_platform_display_storage, impl.host(), std::nullopt);
     });
 }
 
 std::error_code Display::waitUntil(clock_t::time_point deadline) noexcept
 {
-    return with_owner_display(m_impl_sh.borrow(), false, [deadline](auto & impl) noexcept {
+    return with_owner_display(m_impl_sh.borrow(), [deadline](auto & impl) noexcept {
         return details::platform::wait_until(impl.m_platform_display_storage, impl.host(), deadline);
     });
 }

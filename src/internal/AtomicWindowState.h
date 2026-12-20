@@ -24,8 +24,8 @@ class AtomicWindowState
     static constexpr std::uint32_t hi_u32(std::uint64_t word) noexcept { return static_cast<std::uint32_t>(word >> 32u); }
     static constexpr std::array<std::uint64_t, k_word_count> encode(const WindowStateSnapshot & state) noexcept
     {
-        std::uint64_t flags = static_cast<std::uint64_t>(std::to_underlying(state.m_cursor_mode));
-        flags |= static_cast<std::uint64_t>(std::to_underlying(state.m_window_mode)) << 8u;
+        std::uint64_t flags = static_cast<std::uint64_t>(state.m_cursor_mode);
+        flags |= static_cast<std::uint64_t>(state.m_window_mode) << 8u;
         flags |= static_cast<std::uint64_t>(state.m_visible) << 16u;
         flags |= static_cast<std::uint64_t>(state.m_focused) << 17u;
         flags |= static_cast<std::uint64_t>(state.m_close_requested) << 18u;
@@ -62,26 +62,26 @@ public:
     void store(const WindowStateSnapshot & state) noexcept
     {
         const auto words = encode(state);
-        const std::uint64_t seq = m_seq.load(std::memory_order_relaxed);
-        m_seq.store(seq + 1u, std::memory_order_relaxed);
+        const std::uint64_t sequence = m_sequence.load(std::memory_order_relaxed);
+        m_sequence.store(sequence + 1u, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
         for (auto && [dst, src] : stdv::zip(m_words, words)) { dst.store(src, std::memory_order_relaxed); }
-        m_seq.store(seq + 2u, std::memory_order_release);
+        m_sequence.store(sequence + 2u, std::memory_order_release);
     }
     WindowStateSnapshot load() const noexcept
     {
         std::array<std::uint64_t, k_word_count> words {};
         while (true) {
-            const std::uint64_t seq_before = m_seq.load(std::memory_order_acquire);
-            if ((seq_before & 1u) != 0u) { continue; }
+            const std::uint64_t sequence_before = m_sequence.load(std::memory_order_acquire);
+            if (sequence_before & 1u) { continue; }
             for (auto && [dst, src] : stdv::zip(words, m_words)) { dst = src.load(std::memory_order_relaxed); }
             std::atomic_thread_fence(std::memory_order_acquire);
-            if (seq_before == m_seq.load(std::memory_order_relaxed)) { return decode(words); }
+            if (sequence_before == m_sequence.load(std::memory_order_relaxed)) { return decode(words); }
         }
     }
     void reset() noexcept { this->store(WindowStateSnapshot {}); }
 private:
-    std::atomic<std::uint64_t> m_seq {0};
+    std::atomic<std::uint64_t> m_sequence {0};
     std::array<std::atomic<std::uint64_t>, k_word_count> m_words {};
 };
 

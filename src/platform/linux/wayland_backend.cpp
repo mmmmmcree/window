@@ -81,7 +81,7 @@ struct WaylandDisplayData
     WindowSlotIndex m_pointer_slot_index {};
     WindowId m_pointer_window_id = WindowId::eInvalid;
     std::uint32_t m_pointer_enter_serial = 0u;
-    KeyModifierFlags m_mods = KeyModifierFlags::eNone;
+    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
 
     bool m_has_scroll = false;
     float m_scroll_dx = 0.0f;
@@ -108,7 +108,7 @@ struct WaylandWindowData
     zwp_locked_pointer_v1 * m_locked_pointer = nullptr;
     zwp_confined_pointer_v1 * m_confined_pointer = nullptr;
     zwp_relative_pointer_v1 * m_relative_pointer = nullptr;
-    wl_callback * m_mode_sync_cb = nullptr;
+    wl_callback * m_mode_sync_callback = nullptr;
 
     DisplayHost m_host;
     WindowSlotIndex m_slot_index {};
@@ -139,12 +139,12 @@ static_assert(alignof(WaylandDisplayData) <= alignof(LinuxDisplayStorage));
 static_assert(sizeof(WaylandWindowData) <= sizeof(PlatformWindowStorage));
 static_assert(alignof(WaylandWindowData) <= alignof(PlatformWindowStorage));
 
-WaylandDisplayData & as_disp(LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<WaylandDisplayData *>(s.m_backend_storage)); }
-const WaylandDisplayData & as_disp(const LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<const WaylandDisplayData *>(s.m_backend_storage)); }
-WaylandWindowData & as_win(PlatformWindowStorage & s) noexcept { return *std::launder(reinterpret_cast<WaylandWindowData *>(s.m_bytes)); }
+WaylandDisplayData & as_disp(LinuxDisplayStorage & storage) noexcept { return *std::launder(reinterpret_cast<WaylandDisplayData *>(storage.m_backend_storage)); }
+const WaylandDisplayData & as_disp(const LinuxDisplayStorage & storage) noexcept { return *std::launder(reinterpret_cast<const WaylandDisplayData *>(storage.m_backend_storage)); }
+WaylandWindowData & as_win(PlatformWindowStorage & storage) noexcept { return *std::launder(reinterpret_cast<WaylandWindowData *>(storage.m_bytes)); }
 
 template <typename Proxy>
-wl_proxy * as_proxy(Proxy * p) noexcept { return reinterpret_cast<wl_proxy *>(p); }
+wl_proxy * as_proxy(Proxy * proxy_p) noexcept { return reinterpret_cast<wl_proxy *>(proxy_p); }
 
 template <typename Listener>
 void add_listener(const WaylandApi & api, void * proxy, const Listener & listener, void * data) noexcept
@@ -159,8 +159,8 @@ template <typename Proxy>
 void destroy_proxy_opcode0(const WaylandApi & api, Proxy * & proxy) noexcept
 {
     if (not proxy) { return; }
-    auto * p = as_proxy(proxy);
-    (void)api.proxy_marshal_flags(p, 0u, nullptr, api.proxy_get_version(p), k_wl_marshal_flag_destroy);
+    auto * proxy_p = as_proxy(proxy);
+    (void)api.proxy_marshal_flags(proxy_p, 0u, nullptr, api.proxy_get_version(proxy_p), k_wl_marshal_flag_destroy);
     proxy = nullptr;
 }
 
@@ -168,27 +168,27 @@ template <typename Proxy>
 void destroy_versioned_proxy(const WaylandApi & api, Proxy * & proxy, std::uint32_t min_ver, std::uint32_t opcode = 0u) noexcept
 {
     if (not proxy) { return; }
-    auto * p = as_proxy(proxy);
-    if (const auto ver = api.proxy_get_version(p); ver >= min_ver) {
-        (void)api.proxy_marshal_flags(p, opcode, nullptr, ver, k_wl_marshal_flag_destroy);
+    auto * proxy_p = as_proxy(proxy);
+    if (const auto version = api.proxy_get_version(proxy_p); version >= min_ver) {
+        (void)api.proxy_marshal_flags(proxy_p, opcode, nullptr, version, k_wl_marshal_flag_destroy);
     } else {
-        api.proxy_destroy(p);
+        api.proxy_destroy(proxy_p);
     }
     proxy = nullptr;
 }
 
-WaylandWindowData * find_window_by_slot(WaylandDisplayData & d, WindowSlotIndex slot, WindowId id) noexcept
+WaylandWindowData * find_window_by_slot(WaylandDisplayData & display, WindowSlotIndex slot, WindowId id) noexcept
 {
-    auto * storage = d.m_host.findLiveWindowStorage(slot, id);
+    auto * storage = display.m_host.findLiveWindowStorage(slot, id);
     if (not storage) { return nullptr; }
     return &as_win(*storage);
 }
 
-WaylandWindowData * find_window_by_surface(WaylandDisplayData & d, wl_surface * surface) noexcept
+WaylandWindowData * find_window_by_surface(WaylandDisplayData & display, wl_surface * surface) noexcept
 {
     if (not surface) { return nullptr; }
-    for (const WindowSlotIndex slot_idx : d.m_host.slotIndices()) {
-        if (auto * storage = d.m_host.getActiveWindowStorage(slot_idx); storage and as_win(*storage).m_surface == surface) {
+    for (const WindowSlotIndex slot_idx : display.m_host.slotIndices()) {
+        if (auto * storage = display.m_host.getActiveWindowStorage(slot_idx); storage and as_win(*storage).m_surface == surface) {
             return &as_win(*storage);
         }
     }
@@ -205,43 +205,40 @@ void emit_event(WaylandWindowData & win, EventPayload payload) noexcept
     win.m_host.pushEvent(Event {.m_window_id = win.m_id, .m_payload = payload});
 }
 
-void wl_surface_commit(const WaylandApi & api, wl_surface * surface) noexcept
+void wl_surface_commit(const WaylandApi & api, wl_surface & surface) noexcept
 {
-    if (not surface) { return; }
-    (void)api.proxy_marshal_flags(as_proxy(surface), 6u, nullptr, api.proxy_get_version(as_proxy(surface)), 0u);
+    (void)api.proxy_marshal_flags(as_proxy(&surface), 6u, nullptr, api.proxy_get_version(as_proxy(&surface)), 0u);
 }
 
-void wl_surface_attach_null(const WaylandApi & api, wl_surface * surface) noexcept
+void wl_surface_attach_null(const WaylandApi & api, wl_surface & surface) noexcept
 {
-    if (not surface) { return; }
-    (void)api.proxy_marshal_flags(as_proxy(surface), 1u, nullptr, api.proxy_get_version(as_proxy(surface)), 0u, nullptr, std::int32_t {0}, std::int32_t {0});
+    (void)api.proxy_marshal_flags(as_proxy(&surface), 1u, nullptr, api.proxy_get_version(as_proxy(&surface)), 0u, nullptr, std::int32_t {0}, std::int32_t {0});
 }
 
-void wl_surface_set_buffer_scale(const WaylandApi & api, wl_surface * surface, std::int32_t scale) noexcept
+void wl_surface_set_buffer_scale(const WaylandApi & api, wl_surface & surface, std::int32_t scale) noexcept
 {
-    if (not surface) { return; }
-    const auto ver = api.proxy_get_version(as_proxy(surface));
-    if (ver >= 3u) {
-        (void)api.proxy_marshal_flags(as_proxy(surface), 8u, nullptr, ver, 0u, scale);
+    const auto version = api.proxy_get_version(as_proxy(&surface));
+    if (version >= 3u) {
+        (void)api.proxy_marshal_flags(as_proxy(&surface), 8u, nullptr, version, 0u, scale);
     }
 }
 
-void update_pointer_cursor(WaylandDisplayData & d, WaylandWindowData * win) noexcept
+void update_pointer_cursor(WaylandDisplayData & display, const WaylandWindowData & win) noexcept
 {
-    if (not d.m_pointer or d.m_pointer_enter_serial == 0u) { return; }
-    const bool hide = win and (win->m_state.m_cursor_mode == CursorMode::eHidden or win->m_state.m_cursor_mode == CursorMode::eLocked);
+    if (not display.m_pointer or display.m_pointer_enter_serial == 0u) { return; }
+    const bool hide = win.m_state.m_cursor_mode == CursorMode::eHidden or win.m_state.m_cursor_mode == CursorMode::eLocked;
     if (hide) {
-        (void)d.m_api_p->proxy_marshal_flags(as_proxy(d.m_pointer), 0u, nullptr, d.m_api_p->proxy_get_version(as_proxy(d.m_pointer)), 0u, d.m_pointer_enter_serial, nullptr, std::int32_t {0}, std::int32_t {0});
+        (void)display.m_api_p->proxy_marshal_flags(as_proxy(display.m_pointer), 0u, nullptr, display.m_api_p->proxy_get_version(as_proxy(display.m_pointer)), 0u, display.m_pointer_enter_serial, nullptr, std::int32_t {0}, std::int32_t {0});
         return;
     }
-    if (not d.m_api_p->m_has_cursor or not d.m_default_cursor or d.m_default_cursor->image_count == 0u or not d.m_cursor_surface) { return; }
-    auto * img = d.m_default_cursor->images[0];
-    auto * buf = d.m_api_p->cursor_image_get_buffer(img);
-    if (not buf) { return; }
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(d.m_pointer), 0u, nullptr, d.m_api_p->proxy_get_version(as_proxy(d.m_pointer)), 0u, d.m_pointer_enter_serial, d.m_cursor_surface, static_cast<std::int32_t>(img->hotspot_x), static_cast<std::int32_t>(img->hotspot_y));
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(d.m_cursor_surface), 1u, nullptr, d.m_api_p->proxy_get_version(as_proxy(d.m_cursor_surface)), 0u, buf, std::int32_t {0}, std::int32_t {0});
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(d.m_cursor_surface), 2u, nullptr, d.m_api_p->proxy_get_version(as_proxy(d.m_cursor_surface)), 0u, std::int32_t {0}, std::int32_t {0}, static_cast<std::int32_t>(img->width), static_cast<std::int32_t>(img->height));
-    wl_surface_commit(*d.m_api_p, d.m_cursor_surface);
+    if (not display.m_api_p->m_has_cursor or not display.m_default_cursor or display.m_default_cursor->image_count == 0u or not display.m_cursor_surface) { return; }
+    auto * cursor_image_p = display.m_default_cursor->images[0];
+    auto * cursor_buffer_p = display.m_api_p->cursor_image_get_buffer(cursor_image_p);
+    if (not cursor_buffer_p) { return; }
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(display.m_pointer), 0u, nullptr, display.m_api_p->proxy_get_version(as_proxy(display.m_pointer)), 0u, display.m_pointer_enter_serial, display.m_cursor_surface, static_cast<std::int32_t>(cursor_image_p->hotspot_x), static_cast<std::int32_t>(cursor_image_p->hotspot_y));
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(display.m_cursor_surface), 1u, nullptr, display.m_api_p->proxy_get_version(as_proxy(display.m_cursor_surface)), 0u, cursor_buffer_p, std::int32_t {0}, std::int32_t {0});
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(display.m_cursor_surface), 2u, nullptr, display.m_api_p->proxy_get_version(as_proxy(display.m_cursor_surface)), 0u, std::int32_t {0}, std::int32_t {0}, static_cast<std::int32_t>(cursor_image_p->width), static_cast<std::int32_t>(cursor_image_p->height));
+    wl_surface_commit(*display.m_api_p, *display.m_cursor_surface);
 }
 
 void on_rel_motion(void * data, zwp_relative_pointer_v1 *, std::uint32_t, std::uint32_t, wl_fixed_t, wl_fixed_t, wl_fixed_t dx_unaccel, wl_fixed_t dy_unaccel) noexcept
@@ -262,50 +259,50 @@ const zwp_relative_pointer_v1_listener k_rel_ptr_listener {on_rel_motion};
 const zwp_locked_pointer_v1_listener k_locked_ptr_listener {on_locked_noop, on_locked_noop};
 const zwp_confined_pointer_v1_listener k_confined_ptr_listener {on_confined_noop, on_confined_noop};
 
-void destroy_pointer_constraints(WaylandDisplayData & d, WaylandWindowData & win) noexcept
+void destroy_pointer_constraints(WaylandDisplayData & display, WaylandWindowData & win) noexcept
 {
-    destroy_proxy_opcode0(*d.m_api_p, win.m_relative_pointer);
-    destroy_proxy_opcode0(*d.m_api_p, win.m_locked_pointer);
-    destroy_proxy_opcode0(*d.m_api_p, win.m_confined_pointer);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_relative_pointer);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_locked_pointer);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_confined_pointer);
 }
 
-void sync_cursor_capture(WaylandDisplayData & d, WaylandWindowData & win) noexcept
+void sync_cursor_capture(WaylandDisplayData & display, WaylandWindowData & win) noexcept
 {
-    destroy_pointer_constraints(d, win);
-    if (d.m_pointer_window_id == win.m_id) { update_pointer_cursor(d, &win); }
-    const bool active = win.m_state.m_focused and d.m_pointer and win.m_surface;
+    destroy_pointer_constraints(display, win);
+    if (display.m_pointer_window_id == win.m_id) { update_pointer_cursor(display, win); }
+    const bool active = win.m_state.m_focused and display.m_pointer;
     if (not active) { return; }
     if (win.m_state.m_cursor_mode == CursorMode::eLocked) {
-        if (d.m_pointer_constraints) {
-            win.m_locked_pointer = reinterpret_cast<zwp_locked_pointer_v1 *>(d.m_api_p->proxy_marshal_flags(
-                as_proxy(d.m_pointer_constraints), 1u, d.m_api_p->iface_locked_pointer,
-                d.m_api_p->proxy_get_version(as_proxy(d.m_pointer_constraints)), 0u,
-                nullptr, win.m_surface, d.m_pointer, nullptr, k_zwp_pointer_constraints_lifetime_persistent));
-            if (win.m_locked_pointer) { add_listener(*d.m_api_p, win.m_locked_pointer, k_locked_ptr_listener, &win); }
+        if (display.m_pointer_constraints) {
+            win.m_locked_pointer = reinterpret_cast<zwp_locked_pointer_v1 *>(display.m_api_p->proxy_marshal_flags(
+                as_proxy(display.m_pointer_constraints), 1u, display.m_api_p->iface_locked_pointer,
+                display.m_api_p->proxy_get_version(as_proxy(display.m_pointer_constraints)), 0u,
+                nullptr, win.m_surface, display.m_pointer, nullptr, k_zwp_pointer_constraints_lifetime_persistent));
+            if (win.m_locked_pointer) { add_listener(*display.m_api_p, win.m_locked_pointer, k_locked_ptr_listener, &win); }
         }
-        if (d.m_relative_pointer_manager) {
-            win.m_relative_pointer = reinterpret_cast<zwp_relative_pointer_v1 *>(d.m_api_p->proxy_marshal_flags(
-                as_proxy(d.m_relative_pointer_manager), 1u, d.m_api_p->iface_rel_pointer,
-                d.m_api_p->proxy_get_version(as_proxy(d.m_relative_pointer_manager)), 0u, nullptr, d.m_pointer));
-            if (win.m_relative_pointer) { add_listener(*d.m_api_p, win.m_relative_pointer, k_rel_ptr_listener, &win); }
+        if (display.m_relative_pointer_manager) {
+            win.m_relative_pointer = reinterpret_cast<zwp_relative_pointer_v1 *>(display.m_api_p->proxy_marshal_flags(
+                as_proxy(display.m_relative_pointer_manager), 1u, display.m_api_p->iface_rel_pointer,
+                display.m_api_p->proxy_get_version(as_proxy(display.m_relative_pointer_manager)), 0u, nullptr, display.m_pointer));
+            if (win.m_relative_pointer) { add_listener(*display.m_api_p, win.m_relative_pointer, k_rel_ptr_listener, &win); }
         }
-    } else if (win.m_state.m_cursor_mode == CursorMode::eConfined and d.m_pointer_constraints) {
-        win.m_confined_pointer = reinterpret_cast<zwp_confined_pointer_v1 *>(d.m_api_p->proxy_marshal_flags(
-            as_proxy(d.m_pointer_constraints), 2u, d.m_api_p->iface_confined_pointer,
-            d.m_api_p->proxy_get_version(as_proxy(d.m_pointer_constraints)), 0u,
-            nullptr, win.m_surface, d.m_pointer, nullptr, k_zwp_pointer_constraints_lifetime_persistent));
-        if (win.m_confined_pointer) { add_listener(*d.m_api_p, win.m_confined_pointer, k_confined_ptr_listener, &win); }
+    } else if (win.m_state.m_cursor_mode == CursorMode::eConfined and display.m_pointer_constraints) {
+        win.m_confined_pointer = reinterpret_cast<zwp_confined_pointer_v1 *>(display.m_api_p->proxy_marshal_flags(
+            as_proxy(display.m_pointer_constraints), 2u, display.m_api_p->iface_confined_pointer,
+            display.m_api_p->proxy_get_version(as_proxy(display.m_pointer_constraints)), 0u,
+            nullptr, win.m_surface, display.m_pointer, nullptr, k_zwp_pointer_constraints_lifetime_persistent));
+        if (win.m_confined_pointer) { add_listener(*display.m_api_p, win.m_confined_pointer, k_confined_ptr_listener, &win); }
     }
 }
 
 void refresh_window_scale(WaylandWindowData & win) noexcept
 {
-    auto & d = *win.m_display_p;
+    auto & display = *win.m_display_p;
     std::int32_t max_scale = 1;
-    for (wl_output * out : win.m_entered_outputs) {
-        if (not out) { continue; }
-        const auto it = stdr::find_if(d.m_outputs, [&](const auto & e) noexcept { return e.m_active and e.m_output == out; });
-        if (it != d.m_outputs.end()) {
+    for (wl_output * output_p : win.m_entered_outputs) {
+        if (not output_p) { continue; }
+        const auto it = stdr::find_if(display.m_outputs, [&](const auto & entry) noexcept { return entry.m_active and entry.m_output == output_p; });
+        if (it != display.m_outputs.end()) {
             max_scale = std::max(max_scale, static_cast<std::int32_t>(it->m_info.m_scale.m_x));
         }
     }
@@ -316,7 +313,7 @@ void refresh_window_scale(WaylandWindowData & win) noexcept
         scale_logical_to_pixel(win.m_state.m_logical_size.m_width, fscale),
         scale_logical_to_pixel(win.m_state.m_logical_size.m_height, fscale),
     };
-    wl_surface_set_buffer_scale(*d.m_api_p, win.m_surface, max_scale);
+    wl_surface_set_buffer_scale(*display.m_api_p, *win.m_surface, max_scale);
     publish_state(win);
     emit_event(win, DpiChangedEvent {
         .m_scale = win.m_state.m_scale,
@@ -334,7 +331,7 @@ void on_output_geometry(void * data, wl_output *, std::int32_t x, std::int32_t y
 
 void on_output_mode(void * data, wl_output *, std::uint32_t flags, std::int32_t width, std::int32_t height, std::int32_t refresh_mhz) noexcept
 {
-    if ((flags & k_wl_output_mode_current) == 0u or width <= 0 or height <= 0) { return; }
+    if (not (flags & k_wl_output_mode_current) or width <= 0 or height <= 0) { return; }
     auto & entry = *static_cast<WaylandOutputEntry *>(data);
     entry.m_info.m_pixel_size = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
     entry.m_info.m_work_size = entry.m_info.m_pixel_size;
@@ -346,41 +343,41 @@ void on_output_done(void *, wl_output *) noexcept {}
 void on_output_scale(void * data, wl_output *, std::int32_t factor) noexcept
 {
     auto & entry = *static_cast<WaylandOutputEntry *>(data);
-    const float s = static_cast<float>(std::max<std::int32_t>(1, factor));
-    entry.m_info.m_scale = {s, s};
+    const float scale = static_cast<float>(std::max<std::int32_t>(1, factor));
+    entry.m_info.m_scale = {scale, scale};
 }
 
 const wl_output_listener k_output_listener {on_output_geometry, on_output_mode, on_output_done, on_output_scale};
 
 void on_pointer_enter(void * data, wl_pointer *, std::uint32_t serial, wl_surface * surface, wl_fixed_t sx, wl_fixed_t sy) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    d.m_pointer_enter_serial = serial;
-    auto * win = find_window_by_surface(d, surface);
-    if (not win) { d.m_pointer_window_id = WindowId::eInvalid; return; }
-    d.m_pointer_slot_index = win->m_slot_index;
-    d.m_pointer_window_id = win->m_id;
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    display.m_pointer_enter_serial = serial;
+    auto * win = find_window_by_surface(display, surface);
+    if (not win) { display.m_pointer_window_id = WindowId::eInvalid; return; }
+    display.m_pointer_slot_index = win->m_slot_index;
+    display.m_pointer_window_id = win->m_id;
     win->m_last_mouse_x = wl_fixed_to_float(sx);
     win->m_last_mouse_y = wl_fixed_to_float(sy);
     win->m_has_last_mouse = true;
-    update_pointer_cursor(d, win);
+    update_pointer_cursor(display, *win);
     emit_event(*win, CursorEnterEvent {});
 }
 
 void on_pointer_leave(void * data, wl_pointer *, std::uint32_t, wl_surface * surface) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    if (auto * win = find_window_by_surface(d, surface)) {
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    if (auto * win = find_window_by_surface(display, surface)) {
         win->m_has_last_mouse = false;
-        if (d.m_pointer_window_id == win->m_id) { d.m_pointer_window_id = WindowId::eInvalid; }
+        if (display.m_pointer_window_id == win->m_id) { display.m_pointer_window_id = WindowId::eInvalid; }
         emit_event(*win, CursorLeaveEvent {});
     }
 }
 
 void on_pointer_motion(void * data, wl_pointer *, std::uint32_t, wl_fixed_t sx, wl_fixed_t sy) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    auto * win = find_window_by_slot(d, d.m_pointer_slot_index, d.m_pointer_window_id);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    auto * win = find_window_by_slot(display, display.m_pointer_slot_index, display.m_pointer_window_id);
     if (not win or (win->m_state.m_cursor_mode == CursorMode::eLocked and win->m_relative_pointer)) { return; }
     const float x = wl_fixed_to_float(sx);
     const float y = wl_fixed_to_float(sy);
@@ -395,8 +392,8 @@ void on_pointer_motion(void * data, wl_pointer *, std::uint32_t, wl_fixed_t sx, 
 
 void on_pointer_button(void * data, wl_pointer *, std::uint32_t, std::uint32_t, std::uint32_t button, std::uint32_t state) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    auto * win = find_window_by_slot(d, d.m_pointer_slot_index, d.m_pointer_window_id);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    auto * win = find_window_by_slot(display, display.m_pointer_slot_index, display.m_pointer_window_id);
     if (not win) { return; }
     MouseButton btn = MouseButton::eLeft;
     switch (button) {
@@ -412,51 +409,51 @@ void on_pointer_button(void * data, wl_pointer *, std::uint32_t, std::uint32_t, 
     if (pressed) { win->m_mouse_buttons |= bit; }
     else { win->m_mouse_buttons &= ~bit; }
     if (pressed) {
-        emit_event(*win, MouseButtonPressedEvent {.m_x = win->m_last_mouse_x, .m_y = win->m_last_mouse_y, .m_modifiers = d.m_mods, .m_button = btn, .m_buttons = win->m_mouse_buttons});
+        emit_event(*win, MouseButtonPressedEvent {.m_x = win->m_last_mouse_x, .m_y = win->m_last_mouse_y, .m_modifiers = display.m_modifiers, .m_button = btn, .m_buttons = win->m_mouse_buttons});
     } else {
-        emit_event(*win, MouseButtonReleasedEvent {.m_x = win->m_last_mouse_x, .m_y = win->m_last_mouse_y, .m_modifiers = d.m_mods, .m_button = btn, .m_buttons = win->m_mouse_buttons});
+        emit_event(*win, MouseButtonReleasedEvent {.m_x = win->m_last_mouse_x, .m_y = win->m_last_mouse_y, .m_modifiers = display.m_modifiers, .m_button = btn, .m_buttons = win->m_mouse_buttons});
     }
 }
 
 void on_pointer_axis(void * data, wl_pointer *, std::uint32_t, std::uint32_t axis, wl_fixed_t value) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    const float v = wl_fixed_to_float(value);
-    d.m_has_scroll = true;
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    const float axis_value = wl_fixed_to_float(value);
+    display.m_has_scroll = true;
     // Wayland vertical axis is +down; invert to match +Y = up/forward.
-    if (axis == k_wl_pointer_axis_vertical) { d.m_scroll_dy -= v / 10.0f; }
-    else if (axis == k_wl_pointer_axis_horizontal) { d.m_scroll_dx += v / 10.0f; }
+    if (axis == k_wl_pointer_axis_vertical) { display.m_scroll_dy -= axis_value / 10.0f; }
+    else if (axis == k_wl_pointer_axis_horizontal) { display.m_scroll_dx += axis_value / 10.0f; }
 }
 
 void on_pointer_frame(void * data, wl_pointer *) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    if (not d.m_has_scroll) { return; }
-    if (auto * win = find_window_by_slot(d, d.m_pointer_slot_index, d.m_pointer_window_id)) {
-        emit_event(*win, MouseScrollEvent {.m_delta_x = d.m_scroll_dx, .m_delta_y = d.m_scroll_dy, .m_modifiers = d.m_mods, .m_mode = d.m_scroll_mode});
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    if (not display.m_has_scroll) { return; }
+    if (auto * win = find_window_by_slot(display, display.m_pointer_slot_index, display.m_pointer_window_id)) {
+        emit_event(*win, MouseScrollEvent {.m_delta_x = display.m_scroll_dx, .m_delta_y = display.m_scroll_dy, .m_modifiers = display.m_modifiers, .m_mode = display.m_scroll_mode});
     }
-    d.m_has_scroll = false;
-    d.m_scroll_dx = 0.0f;
-    d.m_scroll_dy = 0.0f;
-    d.m_scroll_mode = ScrollMode::ePixels;
+    display.m_has_scroll = false;
+    display.m_scroll_dx = 0.0f;
+    display.m_scroll_dy = 0.0f;
+    display.m_scroll_mode = ScrollMode::ePixels;
 }
 
 void on_pointer_axis_source(void * data, wl_pointer *, std::uint32_t source) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    if (source == k_wl_pointer_axis_source_wheel) { d.m_scroll_mode = ScrollMode::eLines; }
-    else { d.m_scroll_mode = ScrollMode::ePixels; }
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    if (source == k_wl_pointer_axis_source_wheel) { display.m_scroll_mode = ScrollMode::eLines; }
+    else { display.m_scroll_mode = ScrollMode::ePixels; }
 }
 
 void on_pointer_axis_stop(void *, wl_pointer *, std::uint32_t, std::uint32_t) noexcept {}
 
 void on_pointer_axis_discrete(void * data, wl_pointer *, std::uint32_t axis, std::int32_t discrete) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    d.m_has_scroll = true;
-    d.m_scroll_mode = ScrollMode::eLines;
-    if (axis == k_wl_pointer_axis_vertical) { d.m_scroll_dy = -static_cast<float>(discrete); }
-    else if (axis == k_wl_pointer_axis_horizontal) { d.m_scroll_dx = static_cast<float>(discrete); }
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    display.m_has_scroll = true;
+    display.m_scroll_mode = ScrollMode::eLines;
+    if (axis == k_wl_pointer_axis_vertical) { display.m_scroll_dy = -static_cast<float>(discrete); }
+    else if (axis == k_wl_pointer_axis_horizontal) { display.m_scroll_dx = static_cast<float>(discrete); }
 }
 
 const wl_pointer_listener k_pointer_listener {
@@ -472,31 +469,31 @@ void on_keyboard_keymap(void *, wl_keyboard *, std::uint32_t, std::int32_t fd, s
 
 void on_keyboard_enter(void * data, wl_keyboard *, std::uint32_t, wl_surface * surface, wl_array *) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    auto * win = find_window_by_surface(d, surface);
-    if (not win) { d.m_keyboard_window_id = WindowId::eInvalid; return; }
-    d.m_keyboard_slot_index = win->m_slot_index;
-    d.m_keyboard_window_id = win->m_id;
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    auto * win = find_window_by_surface(display, surface);
+    if (not win) { display.m_keyboard_window_id = WindowId::eInvalid; return; }
+    display.m_keyboard_slot_index = win->m_slot_index;
+    display.m_keyboard_window_id = win->m_id;
     if (not win->m_state.m_focused) {
         win->m_state.m_focused = true;
         publish_state(*win);
         emit_event(*win, FocusGainedEvent {});
-        sync_cursor_capture(d, *win);
+        sync_cursor_capture(display, *win);
     }
 }
 
 void on_keyboard_leave(void * data, wl_keyboard *, std::uint32_t, wl_surface * surface) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    d.m_has_repeat = false;
-    d.m_mods = KeyModifierFlags::eNone;
-    if (auto * win = find_window_by_surface(d, surface)) {
-        if (d.m_keyboard_window_id == win->m_id) { d.m_keyboard_window_id = WindowId::eInvalid; }
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    display.m_has_repeat = false;
+    display.m_modifiers = KeyModifierFlags::eNone;
+    if (auto * win = find_window_by_surface(display, surface)) {
+        if (display.m_keyboard_window_id == win->m_id) { display.m_keyboard_window_id = WindowId::eInvalid; }
         win->m_mouse_buttons = MouseButtonFlags::eNone;
         if (win->m_state.m_focused) {
             win->m_state.m_focused = false;
             publish_state(*win);
-            sync_cursor_capture(d, *win);
+            sync_cursor_capture(display, *win);
             emit_event(*win, FocusLostEvent {});
         }
     }
@@ -504,44 +501,44 @@ void on_keyboard_leave(void * data, wl_keyboard *, std::uint32_t, wl_surface * s
 
 void on_keyboard_key(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, std::uint32_t key, std::uint32_t state) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
     const KeyCode code = evdev_to_key_code(key);
     const bool pressed = (state != 0u);
     if (const KeyModifierFlags mod = key_code_to_mod_flag(code); mod != KeyModifierFlags::eNone) {
-        if (pressed) { d.m_mods |= mod; }
-        else { d.m_mods &= ~mod; }
+        if (pressed) { display.m_modifiers |= mod; }
+        else { display.m_modifiers &= ~mod; }
     }
-    auto * win = find_window_by_slot(d, d.m_keyboard_slot_index, d.m_keyboard_window_id);
+    auto * win = find_window_by_slot(display, display.m_keyboard_slot_index, display.m_keyboard_window_id);
     if (not win) { return; }
     if (pressed) {
-        emit_event(*win, KeyPressedEvent {.m_native_scancode = key, .m_key = code, .m_modifiers = d.m_mods});
-        linux_detail::emit_ascii_text(win->m_host, win->m_id, code, d.m_mods);
-        if (d.m_repeat_rate > 0 and key_code_to_mod_flag(code) == KeyModifierFlags::eNone) {
-            d.m_has_repeat = true;
-            d.m_repeat_scancode = key;
-            d.m_repeat_key = code;
-            d.m_repeat_next_time = clock_t::now() + std::chrono::milliseconds(std::max<std::int32_t>(50, d.m_repeat_delay_ms));
+        emit_event(*win, KeyPressedEvent {.m_native_scancode = key, .m_key = code, .m_modifiers = display.m_modifiers});
+        linux_detail::emit_ascii_text(win->m_host, win->m_id, code, display.m_modifiers);
+        if (display.m_repeat_rate > 0 and key_code_to_mod_flag(code) == KeyModifierFlags::eNone) {
+            display.m_has_repeat = true;
+            display.m_repeat_scancode = key;
+            display.m_repeat_key = code;
+            display.m_repeat_next_time = clock_t::now() + std::chrono::milliseconds(std::max<std::int32_t>(50, display.m_repeat_delay_ms));
         }
     } else {
-        if (d.m_has_repeat and d.m_repeat_scancode == key) { d.m_has_repeat = false; }
-        emit_event(*win, KeyReleasedEvent {.m_native_scancode = key, .m_key = code, .m_modifiers = d.m_mods});
+        if (display.m_has_repeat and display.m_repeat_scancode == key) { display.m_has_repeat = false; }
+        emit_event(*win, KeyReleasedEvent {.m_native_scancode = key, .m_key = code, .m_modifiers = display.m_modifiers});
     }
 }
 
 void on_keyboard_modifiers(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t mods_locked, std::uint32_t) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    if (mods_locked & (1u << 1)) { d.m_mods |= KeyModifierFlags::eCapsLock; }
-    else { d.m_mods &= ~KeyModifierFlags::eCapsLock; }
-    if (mods_locked & (1u << 4)) { d.m_mods |= KeyModifierFlags::eNumLock; }
-    else { d.m_mods &= ~KeyModifierFlags::eNumLock; }
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    if (mods_locked & (1u << 1)) { display.m_modifiers |= KeyModifierFlags::eCapsLock; }
+    else { display.m_modifiers &= ~KeyModifierFlags::eCapsLock; }
+    if (mods_locked & (1u << 4)) { display.m_modifiers |= KeyModifierFlags::eNumLock; }
+    else { display.m_modifiers &= ~KeyModifierFlags::eNumLock; }
 }
 
 void on_keyboard_repeat_info(void * data, wl_keyboard *, std::int32_t rate, std::int32_t delay) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    d.m_repeat_rate = rate;
-    d.m_repeat_delay_ms = delay;
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    display.m_repeat_rate = rate;
+    display.m_repeat_delay_ms = delay;
 }
 
 const wl_keyboard_listener k_keyboard_listener {
@@ -550,24 +547,24 @@ const wl_keyboard_listener k_keyboard_listener {
 
 void on_seat_capabilities(void * data, wl_seat * seat, std::uint32_t caps) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
     const bool has_ptr = (caps & k_wl_seat_capability_pointer) != 0u;
     const bool has_kbd = (caps & k_wl_seat_capability_keyboard) != 0u;
 
-    if (has_ptr and not d.m_pointer) {
-        d.m_pointer = reinterpret_cast<wl_pointer *>(d.m_api_p->proxy_marshal_flags(
-            as_proxy(seat), 0u, d.m_api_p->iface_pointer, d.m_api_p->proxy_get_version(as_proxy(seat)), 0u, nullptr));
-        if (d.m_pointer) { add_listener(*d.m_api_p, d.m_pointer, k_pointer_listener, &d); }
+    if (has_ptr and not display.m_pointer) {
+        display.m_pointer = reinterpret_cast<wl_pointer *>(display.m_api_p->proxy_marshal_flags(
+            as_proxy(seat), 0u, display.m_api_p->iface_pointer, display.m_api_p->proxy_get_version(as_proxy(seat)), 0u, nullptr));
+        if (display.m_pointer) { add_listener(*display.m_api_p, display.m_pointer, k_pointer_listener, &display); }
     } else if (not has_ptr) {
-        destroy_versioned_proxy(*d.m_api_p, d.m_pointer, 3u, 1u);
+        destroy_versioned_proxy(*display.m_api_p, display.m_pointer, 3u, 1u);
     }
 
-    if (has_kbd and not d.m_keyboard) {
-        d.m_keyboard = reinterpret_cast<wl_keyboard *>(d.m_api_p->proxy_marshal_flags(
-            as_proxy(seat), 1u, d.m_api_p->iface_keyboard, d.m_api_p->proxy_get_version(as_proxy(seat)), 0u, nullptr));
-        if (d.m_keyboard) { add_listener(*d.m_api_p, d.m_keyboard, k_keyboard_listener, &d); }
+    if (has_kbd and not display.m_keyboard) {
+        display.m_keyboard = reinterpret_cast<wl_keyboard *>(display.m_api_p->proxy_marshal_flags(
+            as_proxy(seat), 1u, display.m_api_p->iface_keyboard, display.m_api_p->proxy_get_version(as_proxy(seat)), 0u, nullptr));
+        if (display.m_keyboard) { add_listener(*display.m_api_p, display.m_keyboard, k_keyboard_listener, &display); }
     } else if (not has_kbd) {
-        destroy_versioned_proxy(*d.m_api_p, d.m_keyboard, 3u, 0u);
+        destroy_versioned_proxy(*display.m_api_p, display.m_keyboard, 3u, 0u);
     }
 }
 
@@ -576,70 +573,70 @@ const wl_seat_listener k_seat_listener {on_seat_capabilities, on_seat_name};
 
 void on_xdg_wm_base_ping(void * data, xdg_wm_base * base, std::uint32_t serial) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(base), 3u, nullptr, d.m_api_p->proxy_get_version(as_proxy(base)), 0u, serial);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(base), 3u, nullptr, display.m_api_p->proxy_get_version(as_proxy(base)), 0u, serial);
 }
 
 const xdg_wm_base_listener k_xdg_wm_base_listener {on_xdg_wm_base_ping};
 
-wl_proxy * registry_bind(const WaylandApi & api, wl_registry * reg, std::uint32_t name, const wl_interface * iface, std::uint32_t version) noexcept
+wl_proxy * registry_bind(const WaylandApi & api, wl_registry * registry_p, std::uint32_t name, const wl_interface * iface, std::uint32_t version) noexcept
 {
-    return api.proxy_marshal_flags(as_proxy(reg), 0u, iface, version, 0u, name, iface->name, version, nullptr);
+    return api.proxy_marshal_flags(as_proxy(registry_p), 0u, iface, version, 0u, name, iface->name, version, nullptr);
 }
 
-void bind_output_global(WaylandDisplayData & d, wl_registry * reg, std::uint32_t name, std::uint32_t version) noexcept
+void bind_output_global(WaylandDisplayData & display, wl_registry * registry_p, std::uint32_t name, std::uint32_t version) noexcept
 {
-    const auto it = stdr::find_if(d.m_outputs, [](const auto & e) noexcept { return not e.m_active; });
-    if (it == d.m_outputs.end()) { return; }
-    auto * out = reinterpret_cast<wl_output *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_output, std::min<std::uint32_t>(version, 3u)));
-    if (not out) { return; }
-    const auto idx = static_cast<std::uint32_t>(stdr::distance(d.m_outputs.begin(), it));
-    it->m_display_p = &d;
-    it->m_output = out;
+    const auto it = stdr::find_if(display.m_outputs, [](const auto & entry) noexcept { return not entry.m_active; });
+    if (it == display.m_outputs.end()) { return; }
+    auto * output_p = reinterpret_cast<wl_output *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_output, std::min<std::uint32_t>(version, 3u)));
+    if (not output_p) { return; }
+    const auto output_index = static_cast<std::uint32_t>(stdr::distance(display.m_outputs.begin(), it));
+    it->m_display_p = &display;
+    it->m_output = output_p;
     it->m_global_name = name;
     it->m_active = true;
     it->m_info = make_fallback_display_info();
-    it->m_info.m_id = idx;
-    it->m_info.m_is_primary = (idx == 0u);
-    add_listener(*d.m_api_p, out, k_output_listener, &(*it));
+    it->m_info.m_id = output_index;
+    it->m_info.m_is_primary = (output_index == 0u);
+    add_listener(*display.m_api_p, output_p, k_output_listener, &(*it));
 }
 
-void on_registry_global(void * data, wl_registry * reg, std::uint32_t name, const char * iface_str, std::uint32_t version) noexcept
+void on_registry_global(void * data, wl_registry * registry_p, std::uint32_t name, const char * iface_str, std::uint32_t version) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
     std::string_view iface {};
     if (iface_str) { iface = iface_str; }
 
-    if (iface == "wl_compositor" and not d.m_compositor) {
-        d.m_compositor_version = std::min<std::uint32_t>(version, 4u);
-        d.m_compositor = reinterpret_cast<wl_compositor *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_compositor, d.m_compositor_version));
-    } else if (iface == "wl_shm" and not d.m_shm) {
-        d.m_shm = reinterpret_cast<wl_shm *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_shm, 1u));
-    } else if (iface == "xdg_wm_base" and not d.m_xdg_wm_base) {
-        const auto ver = std::min<std::uint32_t>(version, 2u);
-        d.m_xdg_wm_base = reinterpret_cast<xdg_wm_base *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_xdg_wm_base, ver));
-        if (d.m_xdg_wm_base) { add_listener(*d.m_api_p, d.m_xdg_wm_base, k_xdg_wm_base_listener, &d); }
-    } else if (iface == "wl_seat" and not d.m_seat) {
-        const auto ver = std::min<std::uint32_t>(version, 5u);
-        d.m_seat = reinterpret_cast<wl_seat *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_seat, ver));
-        if (d.m_seat) { add_listener(*d.m_api_p, d.m_seat, k_seat_listener, &d); }
+    if (iface == "wl_compositor" and not display.m_compositor) {
+        display.m_compositor_version = std::min<std::uint32_t>(version, 4u);
+        display.m_compositor = reinterpret_cast<wl_compositor *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_compositor, display.m_compositor_version));
+    } else if (iface == "wl_shm" and not display.m_shm) {
+        display.m_shm = reinterpret_cast<wl_shm *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_shm, 1u));
+    } else if (iface == "xdg_wm_base" and not display.m_xdg_wm_base) {
+        const auto bound_version = std::min<std::uint32_t>(version, 2u);
+        display.m_xdg_wm_base = reinterpret_cast<xdg_wm_base *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_xdg_wm_base, bound_version));
+        if (display.m_xdg_wm_base) { add_listener(*display.m_api_p, display.m_xdg_wm_base, k_xdg_wm_base_listener, &display); }
+    } else if (iface == "wl_seat" and not display.m_seat) {
+        const auto bound_version = std::min<std::uint32_t>(version, 5u);
+        display.m_seat = reinterpret_cast<wl_seat *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_seat, bound_version));
+        if (display.m_seat) { add_listener(*display.m_api_p, display.m_seat, k_seat_listener, &display); }
     } else if (iface == "wl_output") {
-        bind_output_global(d, reg, name, version);
-    } else if (iface == "zwp_relative_pointer_manager_v1" and not d.m_relative_pointer_manager) {
-        d.m_relative_pointer_manager = reinterpret_cast<zwp_relative_pointer_manager_v1 *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_rel_pointer_mgr, 1u));
-    } else if (iface == "zwp_pointer_constraints_v1" and not d.m_pointer_constraints) {
-        d.m_pointer_constraints = reinterpret_cast<zwp_pointer_constraints_v1 *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_pointer_constraints, 1u));
-    } else if (iface == "zxdg_decoration_manager_v1" and not d.m_decoration_manager) {
-        d.m_decoration_manager = reinterpret_cast<zxdg_decoration_manager_v1 *>(registry_bind(*d.m_api_p, reg, name, d.m_api_p->iface_decoration_mgr, 1u));
+        bind_output_global(display, registry_p, name, version);
+    } else if (iface == "zwp_relative_pointer_manager_v1" and not display.m_relative_pointer_manager) {
+        display.m_relative_pointer_manager = reinterpret_cast<zwp_relative_pointer_manager_v1 *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_rel_pointer_mgr, 1u));
+    } else if (iface == "zwp_pointer_constraints_v1" and not display.m_pointer_constraints) {
+        display.m_pointer_constraints = reinterpret_cast<zwp_pointer_constraints_v1 *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_pointer_constraints, 1u));
+    } else if (iface == "zxdg_decoration_manager_v1" and not display.m_decoration_manager) {
+        display.m_decoration_manager = reinterpret_cast<zxdg_decoration_manager_v1 *>(registry_bind(*display.m_api_p, registry_p, name, display.m_api_p->iface_decoration_mgr, 1u));
     }
 }
 
 void on_registry_global_remove(void * data, wl_registry *, std::uint32_t name) noexcept
 {
-    auto & d = *static_cast<WaylandDisplayData *>(data);
-    const auto it = stdr::find_if(d.m_outputs, [name](const auto & e) noexcept { return e.m_active and e.m_global_name == name; });
-    if (it != d.m_outputs.end()) {
-        destroy_versioned_proxy(*d.m_api_p, it->m_output, 3u, 0u);
+    auto & display = *static_cast<WaylandDisplayData *>(data);
+    const auto it = stdr::find_if(display.m_outputs, [name](const auto & entry) noexcept { return entry.m_active and entry.m_global_name == name; });
+    if (it != display.m_outputs.end()) {
+        destroy_versioned_proxy(*display.m_api_p, it->m_output, 3u, 0u);
         *it = {};
     }
 }
@@ -675,8 +672,8 @@ void on_xdg_toplevel_configure(void * data, xdg_toplevel *, std::int32_t width, 
     if (states and states->data and states->size >= sizeof(std::uint32_t)) {
         const std::span<const std::uint32_t> state_span {
             static_cast<const std::uint32_t *>(states->data), states->size / sizeof(std::uint32_t)};
-        for (const std::uint32_t st : state_span) {
-            switch (st) {
+        for (const std::uint32_t toplevel_state : state_span) {
+            switch (toplevel_state) {
                 case k_xdg_toplevel_state_maximized: { win.m_pending_maximized = true; } break;
                 case k_xdg_toplevel_state_fullscreen: { win.m_pending_fullscreen = true; } break;
                 case k_xdg_toplevel_state_resizing: { win.m_pending_resizing = true; } break;
@@ -700,15 +697,15 @@ const xdg_toplevel_listener k_xdg_toplevel_listener {on_xdg_toplevel_configure, 
 void on_xdg_surface_configure(void * data, xdg_surface * xdg_surf, std::uint32_t serial) noexcept
 {
     auto & win = *static_cast<WaylandWindowData *>(data);
-    auto & d = *win.m_display_p;
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(xdg_surf), 4u, nullptr, d.m_api_p->proxy_get_version(as_proxy(xdg_surf)), 0u, serial);
+    auto & display = *win.m_display_p;
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(xdg_surf), 4u, nullptr, display.m_api_p->proxy_get_version(as_proxy(xdg_surf)), 0u, serial);
 
     const bool first_configure = not win.m_configured;
     win.m_configured = true;
 
     const WindowMode prev_mode = win.m_state.m_window_mode;
     WindowMode next_mode = prev_mode;
-    if (not win.m_mode_sync_cb) {
+    if (not win.m_mode_sync_callback) {
         next_mode = WindowMode::eWindowed;
         if (win.m_pending_fullscreen) { next_mode = WindowMode::eFullscreen; }
         else if (win.m_pending_maximized) { next_mode = WindowMode::eMaximized; }
@@ -735,9 +732,9 @@ void on_xdg_surface_configure(void * data, xdg_surface * xdg_surf, std::uint32_t
     if (not first_configure) {
         if (next_mode != prev_mode) { emit_event(win, WindowModeChangedEvent {.m_mode = next_mode}); }
         if (size_changed) {
-            const ResizeEvent rev {.m_pixel_size = next_pixel, .m_logical_size = next_logical, .m_resize_epoch = win.m_state.m_resize_epoch};
-            emit_event(win, rev);
-            if (win.m_pending_resizing) { win.m_host.notifyLiveResize(win.m_id, rev); }
+            const ResizeEvent resize_event {.m_pixel_size = next_pixel, .m_logical_size = next_logical, .m_resize_epoch = win.m_state.m_resize_epoch};
+            emit_event(win, resize_event);
+            if (win.m_pending_resizing) { win.m_host.notifyLiveResize(win.m_id, resize_event); }
         }
     }
 }
@@ -747,18 +744,17 @@ const xdg_surface_listener k_xdg_surface_listener {on_xdg_surface_configure};
 void on_decoration_configure(void *, zxdg_toplevel_decoration_v1 *, std::uint32_t) noexcept {}
 const zxdg_toplevel_decoration_v1_listener k_decoration_listener {on_decoration_configure};
 
-void on_mode_sync_done(void * data, wl_callback * cb, std::uint32_t) noexcept
+void on_mode_sync_done(void * data, wl_callback * callback_p, std::uint32_t) noexcept
 {
     auto & win = *static_cast<WaylandWindowData *>(data);
-    if (win.m_mode_sync_cb == cb) { win.m_mode_sync_cb = nullptr; }
-    win.m_display_p->m_api_p->proxy_destroy(as_proxy(cb));
+    if (win.m_mode_sync_callback == callback_p) { win.m_mode_sync_callback = nullptr; }
+    win.m_display_p->m_api_p->proxy_destroy(as_proxy(callback_p));
 }
 const wl_callback_listener k_mode_sync_listener {on_mode_sync_done};
 
-void apply_min_max_sizes(const WaylandDisplayData & d, const WaylandWindowData & win) noexcept
+void apply_min_max_sizes(const WaylandDisplayData & display, const WaylandWindowData & win) noexcept
 {
-    if (not win.m_xdg_toplevel) { return; }
-    const auto ver = d.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
+    const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
     std::int32_t min_w = static_cast<std::int32_t>(win.m_min_size.m_width);
     std::int32_t min_h = static_cast<std::int32_t>(win.m_min_size.m_height);
     std::int32_t max_w = static_cast<std::int32_t>(win.m_max_size.m_width);
@@ -767,30 +763,29 @@ void apply_min_max_sizes(const WaylandDisplayData & d, const WaylandWindowData &
         min_w = max_w = static_cast<std::int32_t>(win.m_state.m_logical_size.m_width);
         min_h = max_h = static_cast<std::int32_t>(win.m_state.m_logical_size.m_height);
     }
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 8u, nullptr, ver, 0u, min_w, min_h);
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 7u, nullptr, ver, 0u, max_w, max_h);
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 8u, nullptr, version, 0u, min_w, min_h);
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 7u, nullptr, version, 0u, max_w, max_h);
 }
 
-void flush_display(const WaylandDisplayData & d) noexcept
+void flush_display(const WaylandDisplayData & display) noexcept
 {
-    if (not d.m_wl_display) { return; }
-    while (d.m_api_p->display_flush(d.m_wl_display) < 0 and errno == EAGAIN) {
-        pollfd pfd {.fd = d.m_api_p->display_get_fd(d.m_wl_display), .events = POLLOUT, .revents = 0};
+    while (display.m_api_p->display_flush(display.m_wl_display) < 0 and errno == EAGAIN) {
+        pollfd pfd {.fd = display.m_api_p->display_get_fd(display.m_wl_display), .events = POLLOUT, .revents = 0};
         if (::poll(&pfd, 1u, 10) <= 0) { break; }
     }
 }
 
-std::uint64_t pump_key_repeat(WaylandDisplayData & d) noexcept
+std::size_t pump_key_repeat(WaylandDisplayData & display) noexcept
 {
-    if (not d.m_has_repeat or d.m_repeat_rate <= 0) { return 0u; }
+    if (not display.m_has_repeat or display.m_repeat_rate <= 0) { return 0u; }
     const auto now = clock_t::now();
-    if (now < d.m_repeat_next_time) { return 0u; }
-    auto * win = find_window_by_slot(d, d.m_keyboard_slot_index, d.m_keyboard_window_id);
-    if (not win) { d.m_has_repeat = false; return 0u; }
-    const auto interval = std::chrono::microseconds(1000000 / std::max<std::int32_t>(1, d.m_repeat_rate));
-    d.m_repeat_next_time = now + interval;
-    emit_event(*win, KeyRepeatEvent {.m_native_scancode = d.m_repeat_scancode, .m_key = d.m_repeat_key, .m_modifiers = d.m_mods});
-    linux_detail::emit_ascii_text(win->m_host, win->m_id, d.m_repeat_key, d.m_mods);
+    if (now < display.m_repeat_next_time) { return 0u; }
+    auto * win = find_window_by_slot(display, display.m_keyboard_slot_index, display.m_keyboard_window_id);
+    if (not win) { display.m_has_repeat = false; return 0u; }
+    const auto interval = std::chrono::microseconds(1000000 / std::max<std::int32_t>(1, display.m_repeat_rate));
+    display.m_repeat_next_time = now + interval;
+    emit_event(*win, KeyRepeatEvent {.m_native_scancode = display.m_repeat_scancode, .m_key = display.m_repeat_key, .m_modifiers = display.m_modifiers});
+    linux_detail::emit_ascii_text(win->m_host, win->m_id, display.m_repeat_key, display.m_modifiers);
     return 1u;
 }
 
@@ -905,80 +900,79 @@ std::span<MonitorInfo> query_monitors(const LinuxDisplayStorage & storage, std::
 
 std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStorage & storage, DisplayHost host) noexcept
 {
-    auto & d = as_disp(storage);
-    if (not d.m_wl_display or d.m_api_p->display_get_error(d.m_wl_display) != 0) {
+    auto & display = as_disp(storage);
+    if (display.m_api_p->display_get_error(display.m_wl_display)) {
         return std::unexpected(make_error_code(errc::platform_init_failed));
     }
-    flush_display(d);
+    flush_display(display);
     std::size_t total = 0u;
 
-    int dispatched = d.m_api_p->display_dispatch_pending(d.m_wl_display);
+    int dispatched = display.m_api_p->display_dispatch_pending(display.m_wl_display);
     if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
     total += static_cast<std::size_t>(dispatched);
 
-    if (d.m_api_p->display_prepare_read(d.m_wl_display) == 0) {
-        pollfd pfd {.fd = d.m_api_p->display_get_fd(d.m_wl_display), .events = POLLIN, .revents = 0};
+    if (display.m_api_p->display_prepare_read(display.m_wl_display) == 0) {
+        pollfd pfd {.fd = display.m_api_p->display_get_fd(display.m_wl_display), .events = POLLIN, .revents = 0};
         if (::poll(&pfd, 1u, 0) > 0 and (pfd.revents & POLLIN)) {
-            if (d.m_api_p->display_read_events(d.m_wl_display) < 0) {
+            if (display.m_api_p->display_read_events(display.m_wl_display) < 0) {
                 return std::unexpected(make_error_code(errc::platform_init_failed));
             }
-            dispatched = d.m_api_p->display_dispatch_pending(d.m_wl_display);
+            dispatched = display.m_api_p->display_dispatch_pending(display.m_wl_display);
             if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
             total += static_cast<std::size_t>(dispatched);
         } else {
-            d.m_api_p->display_cancel_read(d.m_wl_display);
+            display.m_api_p->display_cancel_read(display.m_wl_display);
         }
     } else {
-        dispatched = d.m_api_p->display_dispatch_pending(d.m_wl_display);
+        dispatched = display.m_api_p->display_dispatch_pending(display.m_wl_display);
         if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
         total += static_cast<std::size_t>(dispatched);
     }
 
-    total += static_cast<std::size_t>(pump_key_repeat(d));
-    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); }
-    flush_display(d);
+    total += pump_key_repeat(display);
+    if (host.takeWakePending()) { display.m_wake_event_fd.drain(); }
+    flush_display(display);
     return total;
 }
 
 std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept
 {
-    auto & d = as_disp(storage);
-    if (not d.m_wl_display or d.m_api_p->display_get_error(d.m_wl_display) != 0) { return make_error_code(errc::platform_init_failed); }
-    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); return {}; }
-    if (d.m_has_repeat and (not deadline or d.m_repeat_next_time < *deadline)) { deadline = d.m_repeat_next_time; }
+    auto & display = as_disp(storage);
+    if (display.m_api_p->display_get_error(display.m_wl_display)) { return make_error_code(errc::platform_init_failed); }
+    if (host.takeWakePending()) { display.m_wake_event_fd.drain(); return {}; }
+    if (display.m_has_repeat and (not deadline or display.m_repeat_next_time < *deadline)) { deadline = display.m_repeat_next_time; }
 
     // Non-zero means events are already queued in libwayland's client queue; return immediately.
-    if (d.m_api_p->display_prepare_read(d.m_wl_display) != 0) { return {}; }
-    flush_display(d);
+    if (display.m_api_p->display_prepare_read(display.m_wl_display) != 0) { return {}; }
+    flush_display(display);
 
     std::array<pollfd, 2> fds {{
-        {.fd = d.m_api_p->display_get_fd(d.m_wl_display), .events = POLLIN, .revents = 0},
-        {.fd = d.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
+        {.fd = display.m_api_p->display_get_fd(display.m_wl_display), .events = POLLIN, .revents = 0},
+        {.fd = display.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
     }};
-    int ret = 0;
+    int poll_result = 0;
     do {
         const int timeout_ms = compute_poll_timeout_ms(deadline);
-        ret = ::poll(fds.data(), fds.size(), timeout_ms);
-    } while (ret < 0 and errno == EINTR);
-    if (ret > 0 and (fds[0].revents & POLLIN)) {
-        if (d.m_api_p->display_read_events(d.m_wl_display) < 0) { return make_error_code(errc::platform_init_failed); }
+        poll_result = ::poll(fds.data(), fds.size(), timeout_ms);
+    } while (poll_result < 0 and errno == EINTR);
+    if (poll_result > 0 and (fds[0].revents & POLLIN)) {
+        if (display.m_api_p->display_read_events(display.m_wl_display) < 0) { return make_error_code(errc::platform_init_failed); }
     } else {
-        d.m_api_p->display_cancel_read(d.m_wl_display);
+        display.m_api_p->display_cancel_read(display.m_wl_display);
     }
-    if (ret > 0 and (fds[1].revents & POLLIN)) {
-        d.m_wake_event_fd.drain();
+    if (poll_result > 0 and (fds[1].revents & POLLIN)) {
+        display.m_wake_event_fd.drain();
         host.clearWakePending();
     }
-    if (ret < 0) { return make_error_code(errc::platform_init_failed); }
+    if (poll_result < 0) { return make_error_code(errc::platform_init_failed); }
     return {};
 }
 
 bool has_pending_os_events(const LinuxDisplayStorage & storage) noexcept
 {
-    const auto & d = as_disp(storage);
-    if (not d.m_wl_display) { return false; }
-    if (d.m_has_repeat and clock_t::now() >= d.m_repeat_next_time) { return true; }
-    pollfd pfd {.fd = d.m_api_p->display_get_fd(d.m_wl_display), .events = POLLIN, .revents = 0};
+    const auto & display = as_disp(storage);
+    if (display.m_has_repeat and clock_t::now() >= display.m_repeat_next_time) { return true; }
+    pollfd pfd {.fd = display.m_api_p->display_get_fd(display.m_wl_display), .events = POLLIN, .revents = 0};
     return ::poll(&pfd, 1u, 0) > 0;
 }
 
@@ -988,42 +982,40 @@ void wake(LinuxDisplayStorage & storage) noexcept
 }
 
 std::error_code window_create(
-    LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost host,
+    LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, DisplayHost host,
     WindowSlotIndex slot_index, WindowId id, const WindowOptions & options,
     win::platform::WaylandWindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
-    auto & d = as_disp(display);
-    if (not d.m_wl_display or not d.m_compositor or not d.m_xdg_wm_base) { return make_error_code(errc::platform_init_failed); }
+    auto & display = as_disp(display_storage);
 
-    const MonitorInfo primary = get_primary_monitor(display).value_or(make_fallback_display_info());
+    const MonitorInfo primary = get_primary_monitor(display_storage).value_or(make_fallback_display_info());
     const LogicalSize logical_size = resolve_initial_logical_size(options, primary);
-    float scale = 1.0f;
-    if (primary.m_scale.m_x > 0.0f) { scale = primary.m_scale.m_x; }
+    const float scale = primary.m_scale.m_x;
     const PixelSize pixel_size {scale_logical_to_pixel(logical_size.m_width, scale), scale_logical_to_pixel(logical_size.m_height, scale)};
 
-    auto * surface = reinterpret_cast<wl_surface *>(d.m_api_p->proxy_marshal_flags(
-        as_proxy(d.m_compositor), 0u, d.m_api_p->iface_surface, d.m_compositor_version, 0u, nullptr));
+    auto * surface = reinterpret_cast<wl_surface *>(display.m_api_p->proxy_marshal_flags(
+        as_proxy(display.m_compositor), 0u, display.m_api_p->iface_surface, display.m_compositor_version, 0u, nullptr));
     if (not surface) { return make_error_code(errc::window_creation_failed); }
 
-    auto * xdg_surf = reinterpret_cast<xdg_surface *>(d.m_api_p->proxy_marshal_flags(
-        as_proxy(d.m_xdg_wm_base), 2u, d.m_api_p->iface_xdg_surface,
-        d.m_api_p->proxy_get_version(as_proxy(d.m_xdg_wm_base)), 0u, nullptr, surface));
+    auto * xdg_surf = reinterpret_cast<xdg_surface *>(display.m_api_p->proxy_marshal_flags(
+        as_proxy(display.m_xdg_wm_base), 2u, display.m_api_p->iface_xdg_surface,
+        display.m_api_p->proxy_get_version(as_proxy(display.m_xdg_wm_base)), 0u, nullptr, surface));
     if (not xdg_surf) {
-        destroy_proxy_opcode0(*d.m_api_p, surface);
+        destroy_proxy_opcode0(*display.m_api_p, surface);
         return make_error_code(errc::window_creation_failed);
     }
 
-    auto * toplevel = reinterpret_cast<xdg_toplevel *>(d.m_api_p->proxy_marshal_flags(
-        as_proxy(xdg_surf), 1u, d.m_api_p->iface_xdg_toplevel,
-        d.m_api_p->proxy_get_version(as_proxy(xdg_surf)), 0u, nullptr));
+    auto * toplevel = reinterpret_cast<xdg_toplevel *>(display.m_api_p->proxy_marshal_flags(
+        as_proxy(xdg_surf), 1u, display.m_api_p->iface_xdg_toplevel,
+        display.m_api_p->proxy_get_version(as_proxy(xdg_surf)), 0u, nullptr));
     if (not toplevel) {
-        destroy_proxy_opcode0(*d.m_api_p, xdg_surf);
-        destroy_proxy_opcode0(*d.m_api_p, surface);
+        destroy_proxy_opcode0(*display.m_api_p, xdg_surf);
+        destroy_proxy_opcode0(*display.m_api_p, surface);
         return make_error_code(errc::window_creation_failed);
     }
 
     auto * win = std::construct_at(reinterpret_cast<WaylandWindowData *>(win_storage.m_bytes), host);
-    win->m_display_p = &d;
+    win->m_display_p = &display;
     win->m_surface = surface;
     win->m_xdg_surface = xdg_surf;
     win->m_xdg_toplevel = toplevel;
@@ -1049,231 +1041,216 @@ std::error_code window_create(
         .m_close_requested = false,
     };
 
-    add_listener(*d.m_api_p, surface, k_surface_listener, win);
-    add_listener(*d.m_api_p, xdg_surf, k_xdg_surface_listener, win);
-    add_listener(*d.m_api_p, toplevel, k_xdg_toplevel_listener, win);
+    add_listener(*display.m_api_p, surface, k_surface_listener, win);
+    add_listener(*display.m_api_p, xdg_surf, k_xdg_surface_listener, win);
+    add_listener(*display.m_api_p, toplevel, k_xdg_toplevel_listener, win);
 
-    window_set_title(display, win_storage, options.getTitle());
+    window_set_title(display_storage, win_storage, options.getTitle());
     {
         std::string_view app_id = options.getPlatformOptions().getAppId();
         if (app_id.empty()) { app_id = config::k_default_app_id; }
-        const auto ver = d.m_api_p->proxy_get_version(as_proxy(toplevel));
+        const auto version = display.m_api_p->proxy_get_version(as_proxy(toplevel));
         std::array<char, 256> app_buf {};
         linux_detail::copy_utf8_truncated(app_id, app_buf);
-        (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, ver, 0u, app_buf.data());
+        (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, version, 0u, app_buf.data());
     }
-    apply_min_max_sizes(d, *win);
+    apply_min_max_sizes(display, *win);
 
-    if (d.m_decoration_manager) {
-        win->m_decoration = reinterpret_cast<zxdg_toplevel_decoration_v1 *>(d.m_api_p->proxy_marshal_flags(
-            as_proxy(d.m_decoration_manager), 1u, d.m_api_p->iface_toplevel_decoration, 1u, 0u, nullptr, toplevel));
+    if (display.m_decoration_manager) {
+        win->m_decoration = reinterpret_cast<zxdg_toplevel_decoration_v1 *>(display.m_api_p->proxy_marshal_flags(
+            as_proxy(display.m_decoration_manager), 1u, display.m_api_p->iface_toplevel_decoration, 1u, 0u, nullptr, toplevel));
         if (win->m_decoration) {
-            add_listener(*d.m_api_p, win->m_decoration, k_decoration_listener, win);
+            add_listener(*display.m_api_p, win->m_decoration, k_decoration_listener, win);
             std::uint32_t deco_mode = k_zxdg_decoration_mode_server_side;
             if (win->m_borderless) { deco_mode = k_zxdg_decoration_mode_client_side; }
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win->m_decoration), 2u, nullptr, 1u, 0u, deco_mode);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win->m_decoration), 2u, nullptr, 1u, 0u, deco_mode);
         }
     }
 
-    const auto toplevel_ver = d.m_api_p->proxy_get_version(as_proxy(toplevel));
+    const auto toplevel_version = display.m_api_p->proxy_get_version(as_proxy(toplevel));
     switch (initial_mode) {
         case WindowMode::eFullscreen: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 11u, nullptr, toplevel_ver, 0u, nullptr);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 11u, nullptr, toplevel_version, 0u, nullptr);
         } break;
         case WindowMode::eMaximized: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 9u, nullptr, toplevel_ver, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 9u, nullptr, toplevel_version, 0u);
         } break;
         case WindowMode::eMinimized: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 13u, nullptr, toplevel_ver, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 13u, nullptr, toplevel_version, 0u);
         } break;
         case WindowMode::eWindowed: break;
     }
 
-    wl_surface_set_buffer_scale(*d.m_api_p, surface, static_cast<std::int32_t>(scale));
-    wl_surface_commit(*d.m_api_p, surface);
-    (void)d.m_api_p->display_roundtrip(d.m_wl_display);
+    wl_surface_set_buffer_scale(*display.m_api_p, *surface, static_cast<std::int32_t>(scale));
+    wl_surface_commit(*display.m_api_p, *surface);
+    (void)display.m_api_p->display_roundtrip(display.m_wl_display);
 
-    out_handle = win::platform::WaylandWindowHandle {.m_display = d.m_wl_display, .m_surface = surface};
+    out_handle = win::platform::WaylandWindowHandle {.m_display = display.m_wl_display, .m_surface = surface};
     out_initial_state = win->m_state;
     return {};
 }
 
-void window_destroy(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost) noexcept
+void window_destroy(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, DisplayHost) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (d.m_keyboard_window_id == win.m_id) { d.m_keyboard_window_id = WindowId::eInvalid; d.m_has_repeat = false; }
-    if (d.m_pointer_window_id == win.m_id) { d.m_pointer_window_id = WindowId::eInvalid; }
-    destroy_pointer_constraints(d, win);
-    if (win.m_mode_sync_cb) {
-        d.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_cb));
-        win.m_mode_sync_cb = nullptr;
+    if (display.m_keyboard_window_id == win.m_id) { display.m_keyboard_window_id = WindowId::eInvalid; display.m_has_repeat = false; }
+    if (display.m_pointer_window_id == win.m_id) { display.m_pointer_window_id = WindowId::eInvalid; }
+    destroy_pointer_constraints(display, win);
+    if (win.m_mode_sync_callback) {
+        display.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_callback));
+        win.m_mode_sync_callback = nullptr;
     }
-    destroy_proxy_opcode0(*d.m_api_p, win.m_decoration);
-    destroy_proxy_opcode0(*d.m_api_p, win.m_xdg_toplevel);
-    destroy_proxy_opcode0(*d.m_api_p, win.m_xdg_surface);
-    destroy_proxy_opcode0(*d.m_api_p, win.m_surface);
-    flush_display(d);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_decoration);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_xdg_toplevel);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_xdg_surface);
+    destroy_proxy_opcode0(*display.m_api_p, win.m_surface);
+    flush_display(display);
     std::destroy_at(&win);
 }
 
-std::error_code window_show(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
+std::error_code window_show(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_surface) { return make_error_code(errc::window_not_alive); }
     win.m_state.m_visible = true;
     publish_state(win);
-    wl_surface_commit(*d.m_api_p, win.m_surface);
-    flush_display(d);
+    wl_surface_commit(*display.m_api_p, *win.m_surface);
+    flush_display(display);
     return {};
 }
 
-std::error_code window_hide(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
+std::error_code window_hide(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_surface) { return make_error_code(errc::window_not_alive); }
-    wl_surface_attach_null(*d.m_api_p, win.m_surface);
-    wl_surface_commit(*d.m_api_p, win.m_surface);
-    flush_display(d);
+    wl_surface_attach_null(*display.m_api_p, *win.m_surface);
+    wl_surface_commit(*display.m_api_p, *win.m_surface);
+    flush_display(display);
     win.m_state.m_visible = false;
     publish_state(win);
-    sync_cursor_capture(d, win);
+    sync_cursor_capture(display, win);
     return {};
 }
 
-std::error_code window_focus(LinuxDisplayStorage &, PlatformWindowStorage & win_storage) noexcept
+std::error_code window_focus(LinuxDisplayStorage &, PlatformWindowStorage &) noexcept
 {
     // Wayland intentionally disallows arbitrary client-initiated focus stealing without an activation token.
-    auto & win = as_win(win_storage);
-    if (not win.m_surface) { return make_error_code(errc::window_not_alive); }
     return {};
 }
 
-std::error_code window_set_title(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, std::string_view utf8_title) noexcept
+std::error_code window_set_title(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, std::string_view utf8_title) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_xdg_toplevel) { return make_error_code(errc::window_not_alive); }
-    const auto ver = d.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
-    std::array<char, 512> buf {};
-    linux_detail::copy_utf8_truncated(utf8_title, buf);
-    (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, ver, 0u, buf.data());
-    flush_display(d);
+    const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
+    std::array<char, 512> title_buffer {};
+    linux_detail::copy_utf8_truncated(utf8_title, title_buffer);
+    (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, version, 0u, title_buffer.data());
+    flush_display(display);
     return {};
 }
 
-std::error_code window_set_logical_size(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, LogicalSize size) noexcept
+std::error_code window_set_logical_size(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, LogicalSize size) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_xdg_surface) { return make_error_code(errc::window_not_alive); }
-    const PixelSize px {scale_logical_to_pixel(size.m_width, win.m_state.m_scale.m_x), scale_logical_to_pixel(size.m_height, win.m_state.m_scale.m_y)};
-    const bool changed = (size != win.m_state.m_logical_size) or (px != win.m_state.m_pixel_size);
+    const PixelSize pixel_size {scale_logical_to_pixel(size.m_width, win.m_state.m_scale.m_x), scale_logical_to_pixel(size.m_height, win.m_state.m_scale.m_y)};
+    const bool changed = (size != win.m_state.m_logical_size) or (pixel_size != win.m_state.m_pixel_size);
     win.m_state.m_logical_size = size;
-    win.m_state.m_pixel_size = px;
+    win.m_state.m_pixel_size = pixel_size;
     if (changed) { ++win.m_state.m_resize_epoch; }
-    apply_min_max_sizes(d, win);
-    (void)d.m_api_p->proxy_marshal_flags(
-        as_proxy(win.m_xdg_surface), 3u, nullptr, d.m_api_p->proxy_get_version(as_proxy(win.m_xdg_surface)), 0u,
+    apply_min_max_sizes(display, win);
+    (void)display.m_api_p->proxy_marshal_flags(
+        as_proxy(win.m_xdg_surface), 3u, nullptr, display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_surface)), 0u,
         std::int32_t {0}, std::int32_t {0}, static_cast<std::int32_t>(size.m_width), static_cast<std::int32_t>(size.m_height));
-    wl_surface_commit(*d.m_api_p, win.m_surface);
-    flush_display(d);
+    wl_surface_commit(*display.m_api_p, *win.m_surface);
+    flush_display(display);
     publish_state(win);
     if (changed) {
-        const ResizeEvent rev {.m_pixel_size = px, .m_logical_size = size, .m_resize_epoch = win.m_state.m_resize_epoch};
-        emit_event(win, rev);
+        emit_event(win, ResizeEvent {.m_pixel_size = pixel_size, .m_logical_size = size, .m_resize_epoch = win.m_state.m_resize_epoch});
     }
     return {};
 }
 
-std::error_code window_set_position(LinuxDisplayStorage &, PlatformWindowStorage & win_storage, Position) noexcept
+std::error_code window_set_position(LinuxDisplayStorage &, PlatformWindowStorage &, Position) noexcept
 {
     // Wayland protocol does not expose global window positioning to clients.
-    auto & win = as_win(win_storage);
-    if (not win.m_surface) { return make_error_code(errc::window_not_alive); }
     return {};
 }
 
-std::error_code window_set_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
+std::error_code window_set_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_xdg_toplevel) { return make_error_code(errc::window_not_alive); }
-    const WindowMode prev_mode = win.m_state.m_window_mode;
-    if (mode == prev_mode) { return {}; }
-    const auto ver = d.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
+    if (mode == win.m_state.m_window_mode) { return {}; }
+    const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
     switch (mode) {
         case WindowMode::eWindowed: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, ver, 0u);
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, ver, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
         } break;
         case WindowMode::eMinimized: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 13u, nullptr, ver, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 13u, nullptr, version, 0u);
         } break;
         case WindowMode::eMaximized: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, ver, 0u);
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 9u, nullptr, ver, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 9u, nullptr, version, 0u);
         } break;
         case WindowMode::eFullscreen: {
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, ver, 0u);
-            (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 11u, nullptr, ver, 0u, nullptr);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
+            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 11u, nullptr, version, 0u, nullptr);
         } break;
-        default: { return make_error_code(errc::invalid_argument); }
     }
-    if (win.m_mode_sync_cb) {
-        d.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_cb));
-        win.m_mode_sync_cb = nullptr;
+    if (win.m_mode_sync_callback) {
+        display.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_callback));
+        win.m_mode_sync_callback = nullptr;
     }
-    win.m_mode_sync_cb = reinterpret_cast<wl_callback *>(d.m_api_p->proxy_marshal_flags(
-        as_proxy(d.m_wl_display), 0u, d.m_api_p->iface_callback, 1u, 0u, nullptr));
-    if (win.m_mode_sync_cb) { add_listener(*d.m_api_p, win.m_mode_sync_cb, k_mode_sync_listener, &win); }
-    flush_display(d);
+    win.m_mode_sync_callback = reinterpret_cast<wl_callback *>(display.m_api_p->proxy_marshal_flags(
+        as_proxy(display.m_wl_display), 0u, display.m_api_p->iface_callback, 1u, 0u, nullptr));
+    if (win.m_mode_sync_callback) { add_listener(*display.m_api_p, win.m_mode_sync_callback, k_mode_sync_listener, &win); }
+    flush_display(display);
     win.m_state.m_window_mode = mode;
     publish_state(win);
     emit_event(win, WindowModeChangedEvent {.m_mode = mode});
     return {};
 }
 
-std::error_code window_set_resizable(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, bool resizable) noexcept
+std::error_code window_set_resizable(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, bool resizable) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_xdg_toplevel) { return make_error_code(errc::window_not_alive); }
     win.m_resizable = resizable;
-    apply_min_max_sizes(d, win);
-    wl_surface_commit(*d.m_api_p, win.m_surface);
-    flush_display(d);
+    apply_min_max_sizes(display, win);
+    wl_surface_commit(*display.m_api_p, *win.m_surface);
+    flush_display(display);
     return {};
 }
 
-std::error_code window_set_borderless(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, bool borderless) noexcept
+std::error_code window_set_borderless(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, bool borderless) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_xdg_toplevel) { return make_error_code(errc::window_not_alive); }
     win.m_borderless = borderless;
     if (win.m_decoration) {
         std::uint32_t mode = k_zxdg_decoration_mode_server_side;
         if (borderless) { mode = k_zxdg_decoration_mode_client_side; }
-        (void)d.m_api_p->proxy_marshal_flags(as_proxy(win.m_decoration), 2u, nullptr, 1u, 0u, mode);
-        wl_surface_commit(*d.m_api_p, win.m_surface);
-        flush_display(d);
+        (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_decoration), 2u, nullptr, 1u, 0u, mode);
+        wl_surface_commit(*display.m_api_p, *win.m_surface);
+        flush_display(display);
     }
     return {};
 }
 
-std::error_code window_set_cursor_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, CursorMode mode) noexcept
+std::error_code window_set_cursor_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, CursorMode mode) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not win.m_surface) { return make_error_code(errc::window_not_alive); }
     if (win.m_state.m_cursor_mode == mode) { return {}; }
     win.m_state.m_cursor_mode = mode;
     publish_state(win);
-    sync_cursor_capture(d, win);
-    flush_display(d);
+    sync_cursor_capture(display, win);
+    flush_display(display);
     emit_event(win, CursorModeChangedEvent {.m_mode = mode});
     return {};
 }

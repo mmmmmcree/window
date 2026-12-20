@@ -56,14 +56,14 @@ struct MonitorEnumContext
     std::size_t m_target_index = 0;
     std::size_t m_count = 0;
     bool m_found = false;
-    MonitorInfo m_result {};
+    MonitorInfo m_monitor_info {};
 };
 
 BOOL CALLBACK monitor_enum_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) noexcept
 {
     auto * ctx = reinterpret_cast<MonitorEnumContext *>(lparam);
     if (ctx->m_count == ctx->m_target_index) {
-        ctx->m_result = build_monitor_info(ctx->m_display, monitor, static_cast<std::uint32_t>(ctx->m_count));
+        ctx->m_monitor_info = build_monitor_info(ctx->m_display, monitor, static_cast<std::uint32_t>(ctx->m_count));
         ctx->m_found = true;
         return FALSE;
     }
@@ -74,17 +74,17 @@ BOOL CALLBACK monitor_enum_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) no
 struct MonitorListContext
 {
     const Win32DisplayData & m_display;
-    std::span<MonitorInfo> m_out {};
+    std::span<MonitorInfo> m_monitors {};
     std::size_t m_written = 0;
 };
 
 BOOL CALLBACK monitor_list_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) noexcept
 {
     auto * ctx = reinterpret_cast<MonitorListContext *>(lparam);
-    if (ctx->m_written >= ctx->m_out.size()) { return FALSE; }
-    ctx->m_out[ctx->m_written] = build_monitor_info(ctx->m_display, monitor, static_cast<std::uint32_t>(ctx->m_written));
+    if (ctx->m_written >= ctx->m_monitors.size()) { return FALSE; }
+    ctx->m_monitors[ctx->m_written] = build_monitor_info(ctx->m_display, monitor, static_cast<std::uint32_t>(ctx->m_written));
     ++ctx->m_written;
-    return static_cast<BOOL>(ctx->m_written < ctx->m_out.size());
+    return static_cast<BOOL>(ctx->m_written < ctx->m_monitors.size());
 }
 
 } // namespace
@@ -95,7 +95,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
 {
     auto * display_p = std::construct_at(reinterpret_cast<Win32DisplayData *>(storage.m_bytes), host);
     display_p->m_hinstance = GetModuleHandleW(nullptr);
-    display_p->m_owner_tid = GetCurrentThreadId();
+    display_p->m_owner_thread_id = GetCurrentThreadId();
     display_p->m_shcore_dll_uh.reset(LoadLibraryW(L"shcore.dll"));
     const utils::BorrowedHandle<HMODULE> shcore_bh {display_p->m_shcore_dll_uh.get()};
     if (options.getDpiAwareness() == win::platform::DisplayOptions::DpiAwareness::ePerMonitorV2) {
@@ -141,7 +141,6 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     HWND wake_hwnd = CreateWindowExW(0, display_p->m_class_name.data(), L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, display_p->m_hinstance, nullptr);
     if (not wake_hwnd) { return fail(errc::platform_init_failed); }
     display_p->m_wake_hwnd.store(wake_hwnd, std::memory_order_release);
-    display_p->m_initialized = true;
     return {};
 }
 
@@ -150,7 +149,6 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost) noexcept
     auto & display = display_of(storage);
     if (HWND wake_hwnd = display.m_wake_hwnd.exchange(nullptr, std::memory_order_acq_rel)) { DestroyWindow(wake_hwnd); }
     if (display.m_class_atom != 0) { UnregisterClassW(display.m_class_name.data(), display.m_hinstance); display.m_class_atom = 0; }
-    display.m_initialized = false;
     std::destroy_at(&display);
 }
 
@@ -173,13 +171,12 @@ std::expected<MonitorInfo, std::error_code> get_monitor(const PlatformDisplaySto
     MonitorEnumContext ctx {.m_display = display_of(storage), .m_target_index = index};
     EnumDisplayMonitors(nullptr, nullptr, &monitor_enum_proc, reinterpret_cast<LPARAM>(&ctx));
     if (not ctx.m_found) { return std::unexpected(make_error_code(errc::invalid_argument)); }
-    return ctx.m_result;
+    return ctx.m_monitor_info;
 }
 
 std::span<MonitorInfo> query_monitors(const PlatformDisplayStorage & storage, std::span<MonitorInfo> out) noexcept
 {
-    if (out.empty()) { return {}; }
-    MonitorListContext ctx {.m_display = display_of(storage), .m_out = out};
+    MonitorListContext ctx {.m_display = display_of(storage), .m_monitors = out};
     EnumDisplayMonitors(nullptr, nullptr, &monitor_list_proc, reinterpret_cast<LPARAM>(&ctx));
     return out.first(ctx.m_written);
 }
@@ -222,23 +219,20 @@ std::error_code wait_until(PlatformDisplayStorage & storage, DisplayHost host, s
     auto clamped_remaining = k_max_wait;
     if (now > clock_t::time_point::max() - k_max_wait) { clamped_remaining = *deadline - now; }
     else if (*deadline < now + k_max_wait) { clamped_remaining = *deadline - now; }
-    bool waited = false;
     if (const HANDLE timer = display.m_waitable_timer_uh.get()) {
         using hundred_ns_t = std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>;
         LARGE_INTEGER due {};
         due.QuadPart = -std::max<LONGLONG>(1, std::chrono::ceil<hundred_ns_t>(clamped_remaining).count());
-        if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) != FALSE) {
-            const std::array<HANDLE, 1> handles {timer};
-            MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()), handles.data(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+            MsgWaitForMultipleObjectsEx(1u, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             CancelWaitableTimer(timer);
-            waited = true;
+            host.clearWakePending();
+            return {};
         }
     }
-    if (not waited) {
-        const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clamped_remaining).count();
-        const DWORD timeout_ms = static_cast<DWORD>(std::clamp<std::int64_t>(remaining_ms, 1, static_cast<std::int64_t>(INFINITE - 1u)));
-        MsgWaitForMultipleObjectsEx(0, nullptr, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-    }
+    const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clamped_remaining).count();
+    const DWORD timeout_ms = static_cast<DWORD>(std::clamp<std::int64_t>(remaining_ms, 1, static_cast<std::int64_t>(INFINITE - 1u)));
+    MsgWaitForMultipleObjectsEx(0, nullptr, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     host.clearWakePending();
     return {};
 }

@@ -16,12 +16,12 @@ namespace lcf::win::details::platform::win32_detail {
 
 namespace {
 
-bool get_client_screen_rect(UniqueHwnd::borrowed_t hwnd_bh, RECT & out_rect) noexcept
+bool get_client_screen_rect(HWND hwnd, RECT & out_rect) noexcept
 {
-    if (not hwnd_bh or not GetClientRect(hwnd_bh.get(), &out_rect)) { return false; }
+    if (not GetClientRect(hwnd, &out_rect)) { return false; }
     POINT top_left {out_rect.left, out_rect.top};
     POINT bottom_right {out_rect.right, out_rect.bottom};
-    if (not ClientToScreen(hwnd_bh.get(), &top_left) or not ClientToScreen(hwnd_bh.get(), &bottom_right)) { return false; }
+    if (not ClientToScreen(hwnd, &top_left) or not ClientToScreen(hwnd, &bottom_right)) { return false; }
     out_rect = {top_left.x, top_left.y, bottom_right.x, bottom_right.y};
     return out_rect.right > out_rect.left and out_rect.bottom > out_rect.top;
 }
@@ -29,7 +29,7 @@ bool get_client_screen_rect(UniqueHwnd::borrowed_t hwnd_bh, RECT & out_rect) noe
 void recenter_cursor_in_client(Win32WindowData & window_data) noexcept
 {
     RECT screen_rect {};
-    if (not get_client_screen_rect(window_data.m_hwnd_uh.borrow(), screen_rect)) { return; }
+    if (not get_client_screen_rect(window_data.m_hwnd_uh.get(), screen_rect)) { return; }
     SetCursorPos((screen_rect.left + screen_rect.right) / 2, (screen_rect.top + screen_rect.bottom) / 2);
 }
 
@@ -46,7 +46,7 @@ void set_raw_mouse_enabled(Win32WindowData & window_data, bool enable) noexcept
         device.dwFlags = 0u;
         device.hwndTarget = window_data.m_hwnd_uh.get();
     }
-    if (RegisterRawInputDevices(&device, 1u, sizeof(device)) != FALSE) {
+    if (RegisterRawInputDevices(&device, 1u, sizeof(device))) {
         window_data.m_raw_input_active = enable;
         window_data.m_has_last_raw_abs = false;
     }
@@ -54,8 +54,8 @@ void set_raw_mouse_enabled(Win32WindowData & window_data, bool enable) noexcept
 
 void sync_cursor_capture(Win32WindowData & window_data) noexcept
 {
-    const auto hwnd_bh = window_data.m_hwnd_uh.borrow();
-    if (not hwnd_bh) { return; }
+    const HWND hwnd = window_data.m_hwnd_uh.get();
+    if (not hwnd) { return; }
     const bool allow_lock = window_data.m_state.m_focused and window_data.m_state.m_visible
         and not window_data.m_state.isMinimized() and not window_data.m_in_size_move and not window_data.m_in_menu_loop;
     const bool want_clip = allow_lock
@@ -64,7 +64,7 @@ void sync_cursor_capture(Win32WindowData & window_data) noexcept
 
     if (want_clip) {
         RECT screen_rect {};
-        if (get_client_screen_rect(hwnd_bh, screen_rect) and ClipCursor(&screen_rect) != FALSE) { window_data.m_clip_active = true; }
+        if (get_client_screen_rect(hwnd, screen_rect) and ClipCursor(&screen_rect)) { window_data.m_clip_active = true; }
     } else if (window_data.m_clip_active) {
         ClipCursor(nullptr);
         window_data.m_clip_active = false;
@@ -74,13 +74,13 @@ void sync_cursor_capture(Win32WindowData & window_data) noexcept
         const bool newly_locked = not window_data.m_raw_input_active;
         set_raw_mouse_enabled(window_data, true);
         if (newly_locked) { recenter_cursor_in_client(window_data); }
-    } else if (window_data.m_raw_input_active) {
+    } else {
         set_raw_mouse_enabled(window_data, false);
     }
 
     POINT cursor_pos {};
     RECT screen_rect {};
-    if (GetCursorPos(&cursor_pos) and get_client_screen_rect(hwnd_bh, screen_rect) and PtInRect(&screen_rect, cursor_pos)) {
+    if (GetCursorPos(&cursor_pos) and get_client_screen_rect(hwnd, screen_rect) and PtInRect(&screen_rect, cursor_pos)) {
         const bool hide = allow_lock and (window_data.m_state.m_cursor_mode == CursorMode::eHidden or window_data.m_state.m_cursor_mode == CursorMode::eLocked);
         if (hide) { SetCursor(nullptr); }
         else { SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512))); }
@@ -129,7 +129,7 @@ void handle_mouse_button(Win32WindowData & window_data, MouseButton button, bool
 void release_cursor_capture(Win32WindowData & window_data) noexcept
 {
     if (window_data.m_clip_active) { ClipCursor(nullptr); window_data.m_clip_active = false; }
-    if (window_data.m_raw_input_active) { set_raw_mouse_enabled(window_data, false); }
+    set_raw_mouse_enabled(window_data, false);
 }
 
 bool adjust_window_rect(const Win32DisplayData & display, HWND hwnd, RECT & rect, UINT dpi) noexcept
@@ -148,7 +148,7 @@ void handle_raw_input(Win32WindowData & window_data, LPARAM lparam) noexcept
 
     float delta_x = 0.0f;
     float delta_y = 0.0f;
-    if ((raw_input_p->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0u) {
+    if (raw_input_p->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) {
         // RDP / VM absolute raw mouse fallback.
         const bool virtual_desktop = (raw_input_p->data.mouse.usFlags & MOUSE_VIRTUAL_DESKTOP) != 0u;
         int metric_x = SM_CXSCREEN;
@@ -186,7 +186,7 @@ bool is_altgr_synthetic_ctrl(HWND hwnd, WPARAM wparam, bool extended) noexcept
     const bool is_key_msg = next.message == WM_KEYDOWN or next.message == WM_SYSKEYDOWN
         or next.message == WM_KEYUP or next.message == WM_SYSKEYUP;
     return is_key_msg and next.wParam == VK_MENU
-        and ((static_cast<std::uint64_t>(next.lParam) & (1ull << 24u)) != 0u)
+        and (static_cast<std::uint64_t>(next.lParam) & (1ull << 24u))
         and next.time == current_time;
 }
 
@@ -205,7 +205,7 @@ TextInputEvent encode_utf8_codepoint(char32_t codepoint) noexcept
         event.m_utf8[1] = static_cast<char>(0x80u | ((codepoint >> 6u) & 0x3Fu));
         event.m_utf8[2] = static_cast<char>(0x80u | (codepoint & 0x3Fu));
         event.m_length = 3u;
-    } else if (codepoint <= 0x10FFFFu) {
+    } else {
         event.m_utf8[0] = static_cast<char>(0xF0u | (codepoint >> 18u));
         event.m_utf8[1] = static_cast<char>(0x80u | ((codepoint >> 12u) & 0x3Fu));
         event.m_utf8[2] = static_cast<char>(0x80u | ((codepoint >> 6u) & 0x3Fu));
@@ -266,7 +266,6 @@ std::error_code enter_fullscreen_style(Win32WindowData & window_data) noexcept
 
 void exit_fullscreen_style(Win32WindowData & window_data, int target_show_cmd) noexcept
 {
-    if (not window_data.m_fullscreen_style_active) { return; }
     const HWND hwnd = window_data.m_hwnd_uh.get();
     window_data.m_fullscreen_style_active = false;
     SetWindowLongPtrW(hwnd, GWL_STYLE, static_cast<LONG_PTR>(compute_live_windowed_style(window_data)));
@@ -410,7 +409,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             std::uint32_t native_scancode = 0;
             KeyCode key = translate_scancode(wparam, lparam, native_scancode);
             if (key == KeyCode::eUnknown and wparam == VK_SHIFT) {
-                const UINT mapped = MapVirtualKeyW(static_cast<UINT>(native_scancode & 0xFFu), MAPVK_VSC_TO_VK_EX);
+                const UINT mapped = MapVirtualKeyW(native_scancode & 0xFFu, MAPVK_VSC_TO_VK_EX);
                 if (mapped == VK_RSHIFT) { key = KeyCode::eRightShift; }
                 else { key = KeyCode::eLeftShift; }
             }
@@ -442,7 +441,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 if (unit < 0x20u or unit == 0x7Fu) { return 0; }
                 codepoint = static_cast<char32_t>(unit);
             }
-            if (const auto event = encode_utf8_codepoint(codepoint); event.m_length > 0u) { emit_event(window_data, event); }
+            emit_event(window_data, encode_utf8_codepoint(codepoint));
         } return 0;
         case WM_INPUT: { handle_raw_input(window_data, lparam); } return DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_MOUSEMOVE: {
@@ -555,8 +554,8 @@ std::error_code window_create(
     int pos_x = CW_USEDEFAULT;
     int pos_y = CW_USEDEFAULT;
     if (const auto position = options.getPosition()) {
-        pos_x = static_cast<int>(position->m_x) + static_cast<int>(rect.left);
-        pos_y = static_cast<int>(position->m_y) + static_cast<int>(rect.top);
+        pos_x = position->m_x + static_cast<int>(rect.left);
+        pos_y = position->m_y + static_cast<int>(rect.top);
     } else if (primary.m_work_size.m_width > 0 and primary.m_work_size.m_height > 0) {
         pos_x = primary.m_work_origin.m_x + (static_cast<int>(primary.m_work_size.m_width) - outer_width) / 2;
         pos_y = primary.m_work_origin.m_y + (static_cast<int>(primary.m_work_size.m_height) - outer_height) / 2;
@@ -590,7 +589,7 @@ std::error_code window_create(
     window_data_p->m_suppress_events = false;
     publish_state(*window_data_p);
     sync_cursor_capture(*window_data_p);
-    out_handle = win::platform::WindowHandle {.m_hinstance = static_cast<void *>(display.m_hinstance), .m_hwnd = static_cast<void *>(hwnd)};
+    out_handle = win::platform::WindowHandle {.m_hinstance = display.m_hinstance, .m_hwnd = hwnd};
     out_initial_state = window_data_p->m_state;
     return {};
 }
@@ -666,7 +665,7 @@ std::error_code window_set_position(PlatformDisplayStorage & display_storage, Pl
     const UINT dpi = query_window_dpi(display, hwnd);
     RECT rect {0, 0, 0, 0};
     adjust_window_rect(display, hwnd, rect, dpi);
-    SetWindowPos(hwnd, nullptr, static_cast<int>(position.m_x) + static_cast<int>(rect.left), static_cast<int>(position.m_y) + static_cast<int>(rect.top), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(hwnd, nullptr, position.m_x + static_cast<int>(rect.left), position.m_y + static_cast<int>(rect.top), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     return {};
 }
 
@@ -702,7 +701,6 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
             if (visible) { ShowWindow(hwnd, SW_SHOWMINIMIZED); }
             else if (window_data.m_fullscreen_style_active) { exit_fullscreen_style(window_data, SW_HIDE); }
         } break;
-        default: { return make_error_code(errc::invalid_argument); }
     }
     const bool needs_mode_event = (window_data.m_state.m_window_mode != mode);
     window_data.m_state.m_window_mode = mode;

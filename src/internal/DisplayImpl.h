@@ -35,9 +35,8 @@ namespace lcf::win::details {
 enum class DisplayStateFlags : std::uint8_t
 {
     eNone = 0x0u,
-    ePlatformReady = 0x1u << 0,
-    eShutdown = 0x1u << 1,
-    eWakePending = 0x1u << 2,
+    eShutdown = 0x1u << 0,
+    eWakePending = 0x1u << 1,
 };
 
 } // namespace lcf::win::details
@@ -137,7 +136,7 @@ struct DisplayImpl
     bool clearStateFlag(DisplayStateFlags flag) noexcept
     {
         const auto bit = std::to_underlying(flag);
-        return (m_state_flags.fetch_and(static_cast<std::uint8_t>(~bit), std::memory_order_acq_rel) & bit) != 0u;
+        return (m_state_flags.fetch_and(std::to_underlying(utils::bit_not(flag)), std::memory_order_acq_rel) & bit) != 0u;
     }
 
     std::error_code shutdownOnOwnerThread() noexcept;
@@ -208,6 +207,18 @@ constexpr errc DisplayImpl::validate_display_options(const DisplayOptions & opti
     return errc::ok;
 }
 
-std::error_code check_owner_display(utils::BorrowedHandle<const DisplayImpl *> impl_bh, bool reject_shutdown = false) noexcept;
+constexpr bool is_valid_window_mode(WindowMode mode) noexcept
+{
+    switch (mode) {
+        case WindowMode::eWindowed:
+        case WindowMode::eMinimized:
+        case WindowMode::eMaximized:
+        case WindowMode::eFullscreen:
+            return true;
+    }
+    return false;
+}
+
+std::error_code check_owner_display(utils::BorrowedHandle<const DisplayImpl *> impl_bh) noexcept;
 
 } // namespace lcf::win::details

@@ -105,11 +105,11 @@ inline KeyModifierFlags query_key_modifiers() noexcept
     }};
     KeyModifierFlags modifiers = KeyModifierFlags::eNone;
     for (const auto & [virtual_key, bit] : k_pressed_modifiers) {
-        if ((GetKeyState(virtual_key) & 0x8000) != 0) { modifiers |= bit; }
+        if (GetKeyState(virtual_key) & 0x8000) { modifiers |= bit; }
     }
-    if (((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) != 0) { modifiers |= KeyModifierFlags::eSuper; }
+    if ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) { modifiers |= KeyModifierFlags::eSuper; }
     for (const auto & [virtual_key, bit] : k_toggle_modifiers) {
-        if ((GetKeyState(virtual_key) & 0x0001) != 0) { modifiers |= bit; }
+        if (GetKeyState(virtual_key) & 0x0001) { modifiers |= bit; }
     }
     return modifiers;
 }

@@ -62,8 +62,8 @@ public:
     requires (not std::same_as<std::remove_cv_t<Source>, EventDrainView>) and (not std::is_const_v<Source>)
     explicit EventDrainView(Source & source, std::size_t max_count = std::numeric_limits<std::size_t>::max()) noexcept :
         m_source_p(std::addressof(source)),
-        m_pop_f([](void * p, Event & out) noexcept { return static_cast<Source *>(p)->tryPopEvent(out); }),
-        m_has_pending_f([](const void * p) noexcept { return static_cast<const Source *>(p)->hasPendingEvents(); }),
+        m_pop_f([](void * source_p, Event & out_event) noexcept { return static_cast<Source *>(source_p)->tryPopEvent(out_event); }),
+        m_has_pending_f([](const void * source_p) noexcept { return static_cast<const Source *>(source_p)->hasPendingEvents(); }),
         m_max_count(max_count) {}
     EventDrainView(const EventDrainView &) noexcept = default;
     EventDrainView(EventDrainView &&) noexcept = default;

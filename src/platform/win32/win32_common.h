@@ -126,12 +126,11 @@ struct Win32DisplayData
     ATOM m_class_atom = 0;
     std::atomic<HWND> m_wake_hwnd {nullptr};
     UniqueKernelHandle m_waitable_timer_uh {};
-    DWORD m_owner_tid = 0;
+    DWORD m_owner_thread_id = 0;
     std::array<wchar_t, 48> m_class_name {};
     GetDpiForWindowFn m_get_dpi_for_window = nullptr;
     GetDpiForMonitorFn m_get_dpi_for_monitor = nullptr;
     AdjustWindowRectExForDpiFn m_adjust_window_rect_for_dpi = nullptr;
-    bool m_initialized = false;
 };
 
 static_assert(sizeof(Win32DisplayData) <= sizeof(PlatformDisplayStorage));

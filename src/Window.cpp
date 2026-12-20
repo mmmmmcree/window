@@ -62,15 +62,7 @@ std::error_code Window::setPosition(Position position) noexcept
 
 std::error_code Window::setMode(WindowMode mode) noexcept
 {
-    switch (mode) {
-        case WindowMode::eWindowed:
-        case WindowMode::eMinimized:
-        case WindowMode::eMaximized:
-        case WindowMode::eFullscreen:
-            break;
-        default:
-            return make_error_code(errc::invalid_argument);
-    }
+    if (not details::is_valid_window_mode(mode)) { return make_error_code(errc::invalid_argument); }
     return mutate_window(m_display_impl_sh.borrow(), m_slot_index, m_id, &details::platform::window_set_mode, mode);
 }
 
@@ -86,14 +78,12 @@ std::error_code Window::setCursorMode(CursorMode mode) noexcept
 std::error_code Window::destroy() noexcept
 {
     if (not m_display_impl_sh) { return {}; }
-    const auto ec = m_display_impl_sh->destroySlot(m_slot_index, m_id);
-    if (not ec) {
-        m_id = WindowId::eInvalid;
-        m_slot_index = {};
-        m_native_handle = {};
-        m_display_impl_sh.reset();
-    }
-    return ec;
+    if (const auto ec = m_display_impl_sh->destroySlot(m_slot_index, m_id)) { return ec; }
+    m_id = WindowId::eInvalid;
+    m_slot_index = {};
+    m_native_handle = {};
+    m_display_impl_sh.reset();
+    return {};
 }
 
 } // namespace lcf::win

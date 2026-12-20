@@ -25,24 +25,24 @@ namespace {
 
 bool env_non_empty(const char * name) noexcept
 {
-    const char * val = std::getenv(name);
-    return val != nullptr and val[0] != '\0';
+    const char * env_value = std::getenv(name);
+    return env_value != nullptr and env_value[0] != '\0';
 }
 
-template <typename StorageT, typename WaylandFn, typename XcbFn, typename... Args>
-auto dispatch_backend(StorageT & storage, WaylandFn wl_fn, XcbFn xcb_fn, Args &&... args) noexcept
+template <typename Storage, typename WaylandFn, typename XcbFn, typename... Args>
+auto dispatch_backend(Storage & storage, WaylandFn wayland_fn, XcbFn xcb_fn, Args &&... args) noexcept
 {
-    auto & slot = as_linux_display(storage);
-    using ResultT = decltype(wl_fn(slot, std::forward<Args>(args)...));
-    switch (slot.m_backend_kind) {
-        case BackendKind::eWayland: return wl_fn(slot, std::forward<Args>(args)...);
-        case BackendKind::eXcb: return xcb_fn(slot, std::forward<Args>(args)...);
+    auto & linux_display = as_linux_display(storage);
+    using Result = decltype(wayland_fn(linux_display, std::forward<Args>(args)...));
+    switch (linux_display.m_backend_kind) {
+        case BackendKind::eWayland: return wayland_fn(linux_display, std::forward<Args>(args)...);
+        case BackendKind::eXcb: return xcb_fn(linux_display, std::forward<Args>(args)...);
         default: break;
     }
-    if constexpr (std::is_void_v<ResultT>) { return; }
-    else if constexpr (std::same_as<ResultT, std::error_code>) { return make_error_code(errc::platform_not_supported); }
-    else if constexpr (requires { typename ResultT::error_type; }) { return ResultT {std::unexpected(make_error_code(errc::platform_not_supported))}; }
-    else { return ResultT {}; }
+    if constexpr (std::is_void_v<Result>) { return; }
+    else if constexpr (std::same_as<Result, std::error_code>) { return make_error_code(errc::platform_not_supported); }
+    else if constexpr (requires { typename Result::error_type; }) { return Result {std::unexpected(make_error_code(errc::platform_not_supported))}; }
+    else { return Result {}; }
 }
 
 } // namespace
@@ -54,48 +54,60 @@ BackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept
 
 std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept
 {
-    auto * slot = std::construct_at(reinterpret_cast<LinuxDisplayStorage *>(storage.m_bytes));
+    auto * linux_display_p = std::construct_at(reinterpret_cast<LinuxDisplayStorage *>(storage.m_bytes));
     using Pref = win::platform::DisplayOptions::BackendPreference;
-    Pref pref = options.getBackendPreference();
-    if (const char * env = std::getenv("LCF_WINDOW_BACKEND"); env and env[0] != '\0') {
-        const std::string_view env_sv {env};
-        if (env_sv == "wayland") { pref = Pref::eWaylandOnly; }
-        else if (env_sv == "xcb" or env_sv == "x11") { pref = Pref::eXcbOnly; }
+    Pref preference = options.getBackendPreference();
+    if (const char * env_value = std::getenv("LCF_WINDOW_BACKEND"); env_value and env_value[0] != '\0') {
+        const std::string_view backend_name {env_value};
+        if (backend_name == "wayland") { preference = Pref::eWaylandOnly; }
+        else if (backend_name == "xcb" or backend_name == "x11") { preference = Pref::eXcbOnly; }
     }
 
     const auto try_backend = [&](auto init_fn, BackendKind kind) noexcept -> std::error_code {
-        if (const auto ec = init_fn(*slot, host)) { return ec; }
-        slot->m_backend_kind = kind;
+        if (const auto ec = init_fn(*linux_display_p, host)) { return ec; }
+        linux_display_p->m_backend_kind = kind;
         return {};
     };
     const auto try_wayland = [&]() noexcept { return try_backend(&linux_wayland::display_init, BackendKind::eWayland); };
     const auto try_xcb = [&]() noexcept { return try_backend(&linux_xcb::display_init, BackendKind::eXcb); };
+    const auto fail = [&](std::error_code ec) noexcept {
+        std::destroy_at(linux_display_p);
+        return ec;
+    };
+    const auto try_ordered = [&](const char * first_env, auto first_try, const char * second_env, auto second_try) noexcept -> std::error_code {
+        std::error_code last_ec = make_error_code(errc::platform_init_failed);
+        if (env_non_empty(first_env)) {
+            last_ec = first_try();
+            if (not last_ec) { return {}; }
+        }
+        if (env_non_empty(second_env)) {
+            last_ec = second_try();
+            if (not last_ec) { return {}; }
+        }
+        return fail(last_ec);
+    };
 
-    std::error_code ec = make_error_code(errc::platform_init_failed);
-    switch (pref) {
-        case Pref::eWaylandOnly: { ec = try_wayland(); } break;
-        case Pref::eXcbOnly: { ec = try_xcb(); } break;
-        case Pref::ePreferXcb: {
-            if (env_non_empty("DISPLAY") and not (ec = try_xcb())) { return {}; }
-            if (env_non_empty("WAYLAND_DISPLAY") and not (ec = try_wayland())) { return {}; }
-        } break;
+    switch (preference) {
+        case Pref::eWaylandOnly: {
+            if (const auto ec = try_wayland()) { return fail(ec); }
+            return {};
+        }
+        case Pref::eXcbOnly: {
+            if (const auto ec = try_xcb()) { return fail(ec); }
+            return {};
+        }
+        case Pref::ePreferXcb: return try_ordered("DISPLAY", try_xcb, "WAYLAND_DISPLAY", try_wayland);
         case Pref::eAuto:
-        default: {
-            if (env_non_empty("WAYLAND_DISPLAY") and not (ec = try_wayland())) { return {}; }
-            if (env_non_empty("DISPLAY") and not (ec = try_xcb())) { return {}; }
-        } break;
+        default: return try_ordered("WAYLAND_DISPLAY", try_wayland, "DISPLAY", try_xcb);
     }
-    if (not ec) { return {}; }
-    std::destroy_at(slot);
-    return ec;
 }
 
 void display_shutdown(PlatformDisplayStorage & storage, DisplayHost host) noexcept
 {
     dispatch_backend(storage, &linux_wayland::display_shutdown, &linux_xcb::display_shutdown, host);
-    auto & slot = as_linux_display(storage);
-    slot.m_backend_kind = BackendKind::eUnknown;
-    std::destroy_at(&slot);
+    auto & linux_display = as_linux_display(storage);
+    linux_display.m_backend_kind = BackendKind::eUnknown;
+    std::destroy_at(&linux_display);
 }
 
 std::expected<MonitorInfo, std::error_code> get_primary_monitor(const PlatformDisplayStorage & storage) noexcept
@@ -123,23 +135,23 @@ void wake(PlatformDisplayStorage & storage) noexcept
 { dispatch_backend(storage, &linux_wayland::wake, &linux_xcb::wake); }
 
 std::error_code window_create(
-    PlatformDisplayStorage & display, PlatformWindowStorage & win, DisplayHost host,
+    PlatformDisplayStorage & display_storage, PlatformWindowStorage & window_storage, DisplayHost host,
     WindowSlotIndex slot_index, WindowId id, const WindowOptions & options,
     win::platform::WindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
-    auto & slot = as_linux_display(display);
-    switch (slot.m_backend_kind) {
+    auto & linux_display = as_linux_display(display_storage);
+    switch (linux_display.m_backend_kind) {
         case BackendKind::eWayland: {
             win::platform::WaylandWindowHandle handle {};
-            const auto ec = linux_wayland::window_create(slot, win, host, slot_index, id, options, handle, out_initial_state);
-            if (not ec) { out_handle = handle; }
-            return ec;
+            if (const auto ec = linux_wayland::window_create(linux_display, window_storage, host, slot_index, id, options, handle, out_initial_state)) { return ec; }
+            out_handle = handle;
+            return {};
         }
         case BackendKind::eXcb: {
             win::platform::XcbWindowHandle handle {};
-            const auto ec = linux_xcb::window_create(slot, win, host, slot_index, id, options, handle, out_initial_state);
-            if (not ec) { out_handle = handle; }
-            return ec;
+            if (const auto ec = linux_xcb::window_create(linux_display, window_storage, host, slot_index, id, options, handle, out_initial_state)) { return ec; }
+            out_handle = handle;
+            return {};
         }
         default: { return make_error_code(errc::platform_not_supported); }
     }

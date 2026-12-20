@@ -14,18 +14,6 @@ namespace {
 
 constexpr bool is_valid_ratio(float ratio) noexcept { return ratio > 0.0f and ratio <= 1.0f; }
 
-constexpr bool is_valid_window_mode(WindowMode mode) noexcept
-{
-    switch (mode) {
-        case WindowMode::eWindowed:
-        case WindowMode::eMinimized:
-        case WindowMode::eMaximized:
-        case WindowMode::eFullscreen:
-            return true;
-    }
-    return false;
-}
-
 constexpr bool has_valid_window_options(const WindowOptions & options) noexcept
 {
     if (not is_valid_window_mode(options.getMode())) { return false; }
@@ -58,7 +46,6 @@ std::expected<utils::SharedHandle<DisplayImpl *>, std::error_code> DisplayImpl::
         impl_sh->setStateFlag(DisplayStateFlags::eShutdown);
         return std::unexpected(ec);
     }
-    impl_sh->setStateFlag(DisplayStateFlags::ePlatformReady);
     return impl_sh;
 }
 
@@ -73,15 +60,13 @@ std::error_code DisplayImpl::shutdownOnOwnerThread() noexcept
 {
     if (this->hasStateFlag(DisplayStateFlags::eShutdown)) { return {}; }
     if (not this->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
-    if (this->setStateFlag(DisplayStateFlags::eShutdown)) { return {}; }
-    if (not this->hasStateFlag(DisplayStateFlags::ePlatformReady)) { return {}; }
+    this->setStateFlag(DisplayStateFlags::eShutdown);
     for (auto & slot : m_slots) {
         if (is_valid(slot.m_active_id.exchange(WindowId::eInvalid, std::memory_order_acq_rel))) {
             this->destroyActiveSlot(slot);
         }
     }
     platform::display_shutdown(m_platform_display_storage, this->host());
-    this->clearStateFlag(DisplayStateFlags::ePlatformReady);
     return {};
 }
 
@@ -135,11 +120,9 @@ std::error_code DisplayImpl::destroySlot(WindowSlotIndex slot_index, WindowId id
     return {};
 }
 
-std::error_code check_owner_display(utils::BorrowedHandle<const DisplayImpl *> impl_bh, bool reject_shutdown) noexcept
+std::error_code check_owner_display(utils::BorrowedHandle<const DisplayImpl *> impl_bh) noexcept
 {
-    if (not impl_bh or (reject_shutdown and impl_bh->hasStateFlag(DisplayStateFlags::eShutdown))) {
-        return make_error_code(errc::display_not_active);
-    }
+    if (not impl_bh) { return make_error_code(errc::display_not_active); }
     if (not impl_bh->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
     return {};
 }

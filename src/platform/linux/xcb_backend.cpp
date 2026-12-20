@@ -119,9 +119,9 @@ static_assert(alignof(XcbDisplayData) <= alignof(LinuxDisplayStorage));
 static_assert(sizeof(XcbWindowData) <= sizeof(PlatformWindowStorage));
 static_assert(alignof(XcbWindowData) <= alignof(PlatformWindowStorage));
 
-XcbDisplayData & as_disp(LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<XcbDisplayData *>(s.m_backend_storage)); }
-const XcbDisplayData & as_disp(const LinuxDisplayStorage & s) noexcept { return *std::launder(reinterpret_cast<const XcbDisplayData *>(s.m_backend_storage)); }
-XcbWindowData & as_win(PlatformWindowStorage & s) noexcept { return *std::launder(reinterpret_cast<XcbWindowData *>(s.m_bytes)); }
+XcbDisplayData & as_disp(LinuxDisplayStorage & storage) noexcept { return *std::launder(reinterpret_cast<XcbDisplayData *>(storage.m_backend_storage)); }
+const XcbDisplayData & as_disp(const LinuxDisplayStorage & storage) noexcept { return *std::launder(reinterpret_cast<const XcbDisplayData *>(storage.m_backend_storage)); }
+XcbWindowData & as_win(PlatformWindowStorage & storage) noexcept { return *std::launder(reinterpret_cast<XcbWindowData *>(storage.m_bytes)); }
 
 xcb_atom_t intern_atom(const XcbApi & api, xcb_connection_t * conn, std::string_view name) noexcept
 {
@@ -131,37 +131,37 @@ xcb_atom_t intern_atom(const XcbApi & api, xcb_connection_t * conn, std::string_
     return k_xcb_none;
 }
 
-float query_xft_dpi_scale(const XcbDisplayData & d) noexcept
+float query_xft_dpi_scale(const XcbDisplayData & display) noexcept
 {
-    if (d.m_atom_resource_manager == k_xcb_none) { return 1.0f; }
-    const auto cookie = d.m_api_p->get_property(d.m_connection, 0u, d.m_screen->root, d.m_atom_resource_manager, k_xcb_atom_string, 0u, 16384u);
-    const XcbPtr<xcb_get_property_reply_t> reply {d.m_api_p->get_property_reply(d.m_connection, cookie, nullptr)};
+    if (display.m_atom_resource_manager == k_xcb_none) { return 1.0f; }
+    const auto cookie = display.m_api_p->get_property(display.m_connection, 0u, display.m_screen->root, display.m_atom_resource_manager, k_xcb_atom_string, 0u, 16384u);
+    const XcbPtr<xcb_get_property_reply_t> reply {display.m_api_p->get_property_reply(display.m_connection, cookie, nullptr)};
     if (not reply or reply->format != 8u) { return 1.0f; }
-    const auto * data = static_cast<const char *>(d.m_api_p->get_property_value(reply.get()));
-    const int len = d.m_api_p->get_property_value_length(reply.get());
-    if (not data or len <= 0) { return 1.0f; }
-    const std::string_view text {data, static_cast<std::size_t>(len)};
+    const auto * data = static_cast<const char *>(display.m_api_p->get_property_value(reply.get()));
+    const int value_length = display.m_api_p->get_property_value_length(reply.get());
+    if (not data or value_length <= 0) { return 1.0f; }
+    const std::string_view text {data, static_cast<std::size_t>(value_length)};
     constexpr std::string_view k_key = "Xft.dpi:";
-    const std::size_t pos = text.find(k_key);
-    if (pos == std::string_view::npos) { return 1.0f; }
-    std::string_view val = text.substr(pos + k_key.size());
-    while (not val.empty() and (val.front() == ' ' or val.front() == '\t')) { val.remove_prefix(1u); }
+    const std::size_t key_offset = text.find(k_key);
+    if (key_offset == std::string_view::npos) { return 1.0f; }
+    std::string_view dpi_text = text.substr(key_offset + k_key.size());
+    while (not dpi_text.empty() and (dpi_text.front() == ' ' or dpi_text.front() == '\t')) { dpi_text.remove_prefix(1u); }
     double dpi = 96.0;
-    const auto res = std::from_chars(val.data(), val.data() + val.size(), dpi);
-    if (res.ec != std::errc {} or dpi < 48.0 or dpi > 960.0) { return 1.0f; }
+    const auto parse_result = std::from_chars(dpi_text.data(), dpi_text.data() + dpi_text.size(), dpi);
+    if (parse_result.ec != std::errc {} or dpi < 48.0 or dpi > 960.0) { return 1.0f; }
     return static_cast<float>(dpi / 96.0);
 }
 
-bool query_net_workarea(const XcbDisplayData & d, Position & out_origin, PixelSize & out_size) noexcept
+bool query_net_workarea(const XcbDisplayData & display, Position & out_origin, PixelSize & out_size) noexcept
 {
-    if (d.m_atom_net_workarea == k_xcb_none) { return false; }
-    const auto cookie = d.m_api_p->get_property(d.m_connection, 0u, d.m_screen->root, d.m_atom_net_workarea, k_xcb_atom_cardinal, 0u, 4u);
-    const XcbPtr<xcb_get_property_reply_t> reply {d.m_api_p->get_property_reply(d.m_connection, cookie, nullptr)};
-    if (not reply or reply->format != 32u or d.m_api_p->get_property_value_length(reply.get()) < 16) { return false; }
-    const auto * vals = static_cast<const std::uint32_t *>(d.m_api_p->get_property_value(reply.get()));
-    if (vals[2] == 0u or vals[3] == 0u) { return false; }
-    out_origin = {static_cast<std::int32_t>(vals[0]), static_cast<std::int32_t>(vals[1])};
-    out_size = {vals[2], vals[3]};
+    if (display.m_atom_net_workarea == k_xcb_none) { return false; }
+    const auto cookie = display.m_api_p->get_property(display.m_connection, 0u, display.m_screen->root, display.m_atom_net_workarea, k_xcb_atom_cardinal, 0u, 4u);
+    const XcbPtr<xcb_get_property_reply_t> reply {display.m_api_p->get_property_reply(display.m_connection, cookie, nullptr)};
+    if (not reply or reply->format != 32u or display.m_api_p->get_property_value_length(reply.get()) < 16) { return false; }
+    const auto * workarea_values = static_cast<const std::uint32_t *>(display.m_api_p->get_property_value(reply.get()));
+    if (workarea_values[2] == 0u or workarea_values[3] == 0u) { return false; }
+    out_origin = {static_cast<std::int32_t>(workarea_values[0]), static_cast<std::int32_t>(workarea_values[1])};
+    out_size = {workarea_values[2], workarea_values[3]};
     return true;
 }
 
@@ -173,59 +173,59 @@ float mode_refresh_hz(const xcb_randr_mode_info_t & mode) noexcept
 }
 
 std::size_t enumerate_randr_displays(
-    const XcbDisplayData & d, std::span<MonitorInfo> out,
+    const XcbDisplayData & display, std::span<MonitorInfo> out,
     bool has_workarea, Position work_origin, PixelSize work_size, ContentScale scale) noexcept
 {
-    if (not d.m_api_p->m_has_randr) { return 0u; }
-    const auto res_cookie = d.m_api_p->randr_get_screen_resources_current(d.m_connection, d.m_screen->root);
-    const XcbPtr<xcb_randr_get_screen_resources_current_reply_t> res {
-        d.m_api_p->randr_get_screen_resources_current_reply(d.m_connection, res_cookie, nullptr)};
-    if (not res) { return 0u; }
+    if (not display.m_api_p->m_has_randr) { return 0u; }
+    const auto resources_cookie = display.m_api_p->randr_get_screen_resources_current(display.m_connection, display.m_screen->root);
+    const XcbPtr<xcb_randr_get_screen_resources_current_reply_t> resources_reply {
+        display.m_api_p->randr_get_screen_resources_current_reply(display.m_connection, resources_cookie, nullptr)};
+    if (not resources_reply) { return 0u; }
 
-    const auto prim_cookie = d.m_api_p->randr_get_output_primary(d.m_connection, d.m_screen->root);
-    const XcbPtr<xcb_randr_get_output_primary_reply_t> prim {
-        d.m_api_p->randr_get_output_primary_reply(d.m_connection, prim_cookie, nullptr)};
+    const auto primary_cookie = display.m_api_p->randr_get_output_primary(display.m_connection, display.m_screen->root);
+    const XcbPtr<xcb_randr_get_output_primary_reply_t> primary_reply {
+        display.m_api_p->randr_get_output_primary_reply(display.m_connection, primary_cookie, nullptr)};
     xcb_randr_output_t primary_output = k_xcb_none;
-    if (prim) { primary_output = prim->output; }
+    if (primary_reply) { primary_output = primary_reply->output; }
 
-    const auto * outputs = d.m_api_p->randr_get_screen_resources_current_outputs(res.get());
-    const int output_count = d.m_api_p->randr_get_screen_resources_current_outputs_length(res.get());
+    const auto * outputs = display.m_api_p->randr_get_screen_resources_current_outputs(resources_reply.get());
+    const int output_count = display.m_api_p->randr_get_screen_resources_current_outputs_length(resources_reply.get());
     const std::span<const xcb_randr_output_t> output_span {outputs, static_cast<std::size_t>(std::max(output_count, 0))};
-    const auto * modes = d.m_api_p->randr_get_screen_resources_current_modes(res.get());
-    const int mode_count = d.m_api_p->randr_get_screen_resources_current_modes_length(res.get());
+    const auto * modes = display.m_api_p->randr_get_screen_resources_current_modes(resources_reply.get());
+    const int mode_count = display.m_api_p->randr_get_screen_resources_current_modes_length(resources_reply.get());
     const std::span<const xcb_randr_mode_info_t> mode_span {modes, static_cast<std::size_t>(std::max(mode_count, 0))};
 
     std::size_t total = 0u;
     for (const xcb_randr_output_t output : output_span) {
-        const auto oinfo_cookie = d.m_api_p->randr_get_output_info(d.m_connection, output, res->config_timestamp);
-        const XcbPtr<xcb_randr_get_output_info_reply_t> oinfo {
-            d.m_api_p->randr_get_output_info_reply(d.m_connection, oinfo_cookie, nullptr)};
-        if (not oinfo or oinfo->connection != k_xcb_randr_connection_connected or oinfo->crtc == k_xcb_none) { continue; }
-        const auto crtc_cookie = d.m_api_p->randr_get_crtc_info(d.m_connection, oinfo->crtc, res->config_timestamp);
-        const XcbPtr<xcb_randr_get_crtc_info_reply_t> crtc {
-            d.m_api_p->randr_get_crtc_info_reply(d.m_connection, crtc_cookie, nullptr)};
-        if (not crtc or crtc->width == 0u or crtc->height == 0u) { continue; }
+        const auto output_cookie = display.m_api_p->randr_get_output_info(display.m_connection, output, resources_reply->config_timestamp);
+        const XcbPtr<xcb_randr_get_output_info_reply_t> output_info {
+            display.m_api_p->randr_get_output_info_reply(display.m_connection, output_cookie, nullptr)};
+        if (not output_info or output_info->connection != k_xcb_randr_connection_connected or output_info->crtc == k_xcb_none) { continue; }
+        const auto crtc_cookie = display.m_api_p->randr_get_crtc_info(display.m_connection, output_info->crtc, resources_reply->config_timestamp);
+        const XcbPtr<xcb_randr_get_crtc_info_reply_t> crtc_info {
+            display.m_api_p->randr_get_crtc_info_reply(display.m_connection, crtc_cookie, nullptr)};
+        if (not crtc_info or crtc_info->width == 0u or crtc_info->height == 0u) { continue; }
 
         if (total < out.size()) {
-            const auto mode_it = stdr::find_if(mode_span, [&](const auto & m) noexcept { return m.id == crtc->mode; });
-            float hz = 60.0f;
-            if (mode_it != mode_span.end()) { hz = mode_refresh_hz(*mode_it); }
-            bool is_prim = (total == 0u);
-            if (primary_output != k_xcb_none) { is_prim = (output == primary_output); }
-            const Position origin {crtc->x, crtc->y};
-            const PixelSize px {crtc->width, crtc->height};
+            const auto mode_it = stdr::find_if(mode_span, [&](const auto & mode) noexcept { return mode.id == crtc_info->mode; });
+            float refresh_hz = 60.0f;
+            if (mode_it != mode_span.end()) { refresh_hz = mode_refresh_hz(*mode_it); }
+            bool is_primary = (total == 0u);
+            if (primary_output != k_xcb_none) { is_primary = (output == primary_output); }
+            const Position origin {crtc_info->x, crtc_info->y};
+            const PixelSize pixel_size {crtc_info->width, crtc_info->height};
             Position info_work_origin = origin;
-            PixelSize info_work_size = px;
-            if (is_prim and has_workarea) { info_work_origin = work_origin; info_work_size = work_size; }
+            PixelSize info_work_size = pixel_size;
+            if (is_primary and has_workarea) { info_work_origin = work_origin; info_work_size = work_size; }
             out[total] = MonitorInfo {
                 .m_id = static_cast<std::uint32_t>(total),
                 .m_origin = origin,
-                .m_pixel_size = px,
+                .m_pixel_size = pixel_size,
                 .m_work_origin = info_work_origin,
                 .m_work_size = info_work_size,
                 .m_scale = scale,
-                .m_refresh_rate_hz = hz,
-                .m_is_primary = is_prim,
+                .m_refresh_rate_hz = refresh_hz,
+                .m_is_primary = is_primary,
             };
         }
         ++total;
@@ -233,24 +233,23 @@ std::size_t enumerate_randr_displays(
     return total;
 }
 
-std::size_t enumerate_displays(const XcbDisplayData & d, std::span<MonitorInfo> out) noexcept
+std::size_t enumerate_displays(const XcbDisplayData & display, std::span<MonitorInfo> out) noexcept
 {
-    if (not d.m_connection or not d.m_screen) { return 0u; }
     Position work_origin {0, 0};
-    PixelSize work_size {d.m_screen->width_in_pixels, d.m_screen->height_in_pixels};
-    const bool has_workarea = query_net_workarea(d, work_origin, work_size);
-    const ContentScale scale {d.m_dpi_scale, d.m_dpi_scale};
+    PixelSize work_size {display.m_screen->width_in_pixels, display.m_screen->height_in_pixels};
+    const bool has_workarea = query_net_workarea(display, work_origin, work_size);
+    const ContentScale scale {display.m_dpi_scale, display.m_dpi_scale};
 
-    if (const std::size_t total = enumerate_randr_displays(d, out, has_workarea, work_origin, work_size, scale); total > 0u) {
+    if (const std::size_t total = enumerate_randr_displays(display, out, has_workarea, work_origin, work_size, scale); total > 0u) {
         return total;
     }
 
     if (not out.empty()) {
-        const PixelSize px {d.m_screen->width_in_pixels, d.m_screen->height_in_pixels};
+        const PixelSize pixel_size {display.m_screen->width_in_pixels, display.m_screen->height_in_pixels};
         out[0] = MonitorInfo {
             .m_id = 0u,
             .m_origin = {0, 0},
-            .m_pixel_size = px,
+            .m_pixel_size = pixel_size,
             .m_work_origin = work_origin,
             .m_work_size = work_size,
             .m_scale = scale,
@@ -498,58 +497,58 @@ void handle_xinput_raw_motion(XcbDisplayData & d, const xcb_input_raw_motion_eve
     }
 }
 
-void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noexcept
+void dispatch_xcb_event(XcbDisplayData & display, XcbPtr<xcb_generic_event_t> event_uh) noexcept
 {
-    const std::uint8_t type = ev->response_type & 0x7Fu;
+    const std::uint8_t type = event_uh->response_type & 0x7Fu;
     switch (type) {
         case k_xcb_key_press: {
-            const auto & kp = *reinterpret_cast<const xcb_key_press_event_t *>(ev.get());
-            auto * win = find_window_by_xid(d, kp.event);
+            const auto & key_press = *reinterpret_cast<const xcb_key_press_event_t *>(event_uh.get());
+            auto * win = find_window_by_xid(display, key_press.event);
             if (not win) { break; }
-            std::uint32_t sc = 0u;
-            if (kp.detail >= 8u) { sc = static_cast<std::uint32_t>(kp.detail - 8u); }
-            const KeyCode code = evdev_to_key_code(sc);
-            const KeyModifierFlags mods = translate_xcb_mods(kp.state);
-            emit_event(*win, KeyPressedEvent {.m_native_scancode = sc, .m_key = code, .m_modifiers = mods});
+            std::uint32_t evdev_scancode = 0u;
+            if (key_press.detail >= 8u) { evdev_scancode = static_cast<std::uint32_t>(key_press.detail - 8u); }
+            const KeyCode code = evdev_to_key_code(evdev_scancode);
+            const KeyModifierFlags mods = translate_xcb_mods(key_press.state);
+            emit_event(*win, KeyPressedEvent {.m_native_scancode = evdev_scancode, .m_key = code, .m_modifiers = mods});
             linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
         } break;
         case k_xcb_key_release: {
-            const auto & kr = *reinterpret_cast<const xcb_key_release_event_t *>(ev.get());
-            auto * win = find_window_by_xid(d, kr.event);
+            const auto & key_release = *reinterpret_cast<const xcb_key_release_event_t *>(event_uh.get());
+            auto * win = find_window_by_xid(display, key_release.event);
             bool is_repeat = false;
             // X11 signals auto-repeat via KeyRelease + immediate KeyPress sharing identical detail and timestamp.
-            if (XcbPtr<xcb_generic_event_t> next_ev {d.m_api_p->poll_for_queued_event(d.m_connection)}) {
-                const std::uint8_t next_type = next_ev->response_type & 0x7Fu;
-                const auto & next_kp = *reinterpret_cast<const xcb_key_press_event_t *>(next_ev.get());
-                is_repeat = next_type == k_xcb_key_press and next_kp.detail == kr.detail
-                    and next_kp.time == kr.time and next_kp.event == kr.event;
-                if (not is_repeat) { d.m_peeked_event_uh = std::move(next_ev); }
+            if (XcbPtr<xcb_generic_event_t> next_event_uh {display.m_api_p->poll_for_queued_event(display.m_connection)}) {
+                const std::uint8_t next_type = next_event_uh->response_type & 0x7Fu;
+                const auto & next_key_press = *reinterpret_cast<const xcb_key_press_event_t *>(next_event_uh.get());
+                is_repeat = next_type == k_xcb_key_press and next_key_press.detail == key_release.detail
+                    and next_key_press.time == key_release.time and next_key_press.event == key_release.event;
+                if (not is_repeat) { display.m_peeked_event_uh = std::move(next_event_uh); }
             }
             if (not win) { break; }
-            std::uint32_t sc = 0u;
-            if (kr.detail >= 8u) { sc = static_cast<std::uint32_t>(kr.detail - 8u); }
-            const KeyCode code = evdev_to_key_code(sc);
-            const KeyModifierFlags mods = translate_xcb_mods(kr.state);
+            std::uint32_t evdev_scancode = 0u;
+            if (key_release.detail >= 8u) { evdev_scancode = static_cast<std::uint32_t>(key_release.detail - 8u); }
+            const KeyCode code = evdev_to_key_code(evdev_scancode);
+            const KeyModifierFlags mods = translate_xcb_mods(key_release.state);
             if (is_repeat) {
-                emit_event(*win, KeyRepeatEvent {.m_native_scancode = sc, .m_key = code, .m_modifiers = mods});
+                emit_event(*win, KeyRepeatEvent {.m_native_scancode = evdev_scancode, .m_key = code, .m_modifiers = mods});
                 linux_detail::emit_ascii_text(win->m_host, win->m_id, code, mods);
             } else {
-                emit_event(*win, KeyReleasedEvent {.m_native_scancode = sc, .m_key = code, .m_modifiers = mods});
+                emit_event(*win, KeyReleasedEvent {.m_native_scancode = evdev_scancode, .m_key = code, .m_modifiers = mods});
             }
         } break;
         case k_xcb_button_press:
         case k_xcb_button_release: {
             const bool pressed = (type == k_xcb_button_press);
-            const auto & bp = *reinterpret_cast<const xcb_button_press_event_t *>(ev.get());
-            auto * win = find_window_by_xid(d, bp.event);
+            const auto & button_event = *reinterpret_cast<const xcb_button_press_event_t *>(event_uh.get());
+            auto * win = find_window_by_xid(display, button_event.event);
             if (not win) { break; }
-            const KeyModifierFlags mods = translate_xcb_mods(bp.state);
+            const KeyModifierFlags mods = translate_xcb_mods(button_event.state);
             // X11 encodes wheel scrolling as buttons 4 (up), 5 (down), 6 (left), 7 (right).
-            if (bp.detail >= 4u and bp.detail <= 7u) {
+            if (button_event.detail >= 4u and button_event.detail <= 7u) {
                 if (not pressed) { break; }
                 float dx = 0.0f;
                 float dy = 0.0f;
-                switch (bp.detail) {
+                switch (button_event.detail) {
                     case 4u: { dy = 1.0f; } break;
                     case 5u: { dy = -1.0f; } break;
                     case 6u: { dx = -1.0f; } break;
@@ -560,7 +559,7 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
                 break;
             }
             MouseButton btn = MouseButton::eLeft;
-            switch (bp.detail) {
+            switch (button_event.detail) {
                 case 1u: { btn = MouseButton::eLeft; } break;
                 case 2u: { btn = MouseButton::eMiddle; } break;
                 case 3u: { btn = MouseButton::eRight; } break;
@@ -571,8 +570,8 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
             const MouseButtonFlags bit = to_mouse_button_flag(btn);
             if (pressed) { win->m_mouse_buttons |= bit; }
             else { win->m_mouse_buttons &= ~bit; }
-            const float x = static_cast<float>(bp.event_x);
-            const float y = static_cast<float>(bp.event_y);
+            const float x = static_cast<float>(button_event.event_x);
+            const float y = static_cast<float>(button_event.event_y);
             if (pressed) {
                 emit_event(*win, MouseButtonPressedEvent {.m_x = x, .m_y = y, .m_modifiers = mods, .m_button = btn, .m_buttons = win->m_mouse_buttons});
             } else {
@@ -580,26 +579,26 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
             }
         } break;
         case k_xcb_motion_notify: {
-            const auto & mn = *reinterpret_cast<const xcb_motion_notify_event_t *>(ev.get());
-            auto * win = find_window_by_xid(d, mn.event);
+            const auto & motion_event = *reinterpret_cast<const xcb_motion_notify_event_t *>(event_uh.get());
+            auto * win = find_window_by_xid(display, motion_event.event);
             if (not win) { break; }
             if (win->m_state.m_cursor_mode == CursorMode::eLocked and win->m_state.m_focused) {
-                if (d.m_xinput_ready) { break; } // XI_RawMotion delivers raw relative deltas.
-                if (win->m_suppress_warp and mn.event_x == win->m_warp_x and mn.event_y == win->m_warp_y) {
+                if (display.m_xinput_ready) { break; } // XI_RawMotion delivers raw relative deltas.
+                if (win->m_suppress_warp and motion_event.event_x == win->m_warp_x and motion_event.event_y == win->m_warp_y) {
                     win->m_suppress_warp = false;
                     break;
                 }
-                const float dx = static_cast<float>(mn.event_x - win->m_warp_x);
-                const float dy = static_cast<float>(mn.event_y - win->m_warp_y);
+                const float dx = static_cast<float>(motion_event.event_x - win->m_warp_x);
+                const float dy = static_cast<float>(motion_event.event_y - win->m_warp_y);
                 if (dx != 0.0f or dy != 0.0f) {
                     emit_event(*win, RawMouseDeltaEvent {.m_delta_x = dx, .m_delta_y = dy, .m_buttons = win->m_mouse_buttons});
-                    warp_pointer_to_center(d, *win);
-                    d.m_api_p->flush(d.m_connection);
+                    warp_pointer_to_center(display, *win);
+                    display.m_api_p->flush(display.m_connection);
                 }
                 break;
             }
-            const float x = static_cast<float>(mn.event_x);
-            const float y = static_cast<float>(mn.event_y);
+            const float x = static_cast<float>(motion_event.event_x);
+            const float y = static_cast<float>(motion_event.event_y);
             float dx = 0.0f;
             float dy = 0.0f;
             if (win->m_has_last_mouse) { dx = x - win->m_last_mouse_x; dy = y - win->m_last_mouse_y; }
@@ -609,118 +608,118 @@ void dispatch_xcb_event(XcbDisplayData & d, XcbPtr<xcb_generic_event_t> ev) noex
             emit_event(*win, CursorMoveEvent {.m_x = x, .m_y = y, .m_delta_x = dx, .m_delta_y = dy, .m_buttons = win->m_mouse_buttons});
         } break;
         case k_xcb_enter_notify: {
-            const auto & en = *reinterpret_cast<const xcb_enter_notify_event_t *>(ev.get());
-            if (en.mode != k_xcb_notify_mode_normal) { break; }
-            auto * win = find_window_by_xid(d, en.event);
+            const auto & enter_event = *reinterpret_cast<const xcb_enter_notify_event_t *>(event_uh.get());
+            if (enter_event.mode != k_xcb_notify_mode_normal) { break; }
+            auto * win = find_window_by_xid(display, enter_event.event);
             if (not win) { break; }
             win->m_has_last_mouse = false;
             emit_event(*win, CursorEnterEvent {});
         } break;
         case k_xcb_leave_notify: {
-            const auto & ln = *reinterpret_cast<const xcb_leave_notify_event_t *>(ev.get());
-            if (ln.mode != k_xcb_notify_mode_normal) { break; }
-            auto * win = find_window_by_xid(d, ln.event);
+            const auto & leave_event = *reinterpret_cast<const xcb_leave_notify_event_t *>(event_uh.get());
+            if (leave_event.mode != k_xcb_notify_mode_normal) { break; }
+            auto * win = find_window_by_xid(display, leave_event.event);
             if (not win) { break; }
             win->m_has_last_mouse = false;
             emit_event(*win, CursorLeaveEvent {});
         } break;
         case k_xcb_focus_in: {
-            const auto & fi = *reinterpret_cast<const xcb_focus_in_event_t *>(ev.get());
-            if (fi.mode != k_xcb_notify_mode_normal or fi.detail == k_xcb_notify_detail_inferior) { break; }
-            auto * win = find_window_by_xid(d, fi.event);
+            const auto & focus_in = *reinterpret_cast<const xcb_focus_in_event_t *>(event_uh.get());
+            if (focus_in.mode != k_xcb_notify_mode_normal or focus_in.detail == k_xcb_notify_detail_inferior) { break; }
+            auto * win = find_window_by_xid(display, focus_in.event);
             if (not win) { break; }
-            d.m_focused_slot_index = win->m_slot_index;
-            d.m_focused_window_id = win->m_id;
+            display.m_focused_slot_index = win->m_slot_index;
+            display.m_focused_window_id = win->m_id;
             if (not win->m_state.m_focused) {
                 win->m_state.m_focused = true;
                 publish_state(*win);
                 emit_event(*win, FocusGainedEvent {});
             }
-            sync_cursor_capture(d, *win);
+            sync_cursor_capture(display, *win);
         } break;
         case k_xcb_focus_out: {
-            const auto & fo = *reinterpret_cast<const xcb_focus_out_event_t *>(ev.get());
-            if (fo.mode != k_xcb_notify_mode_normal or fo.detail == k_xcb_notify_detail_inferior) { break; }
-            auto * win = find_window_by_xid(d, fo.event);
+            const auto & focus_out = *reinterpret_cast<const xcb_focus_out_event_t *>(event_uh.get());
+            if (focus_out.mode != k_xcb_notify_mode_normal or focus_out.detail == k_xcb_notify_detail_inferior) { break; }
+            auto * win = find_window_by_xid(display, focus_out.event);
             if (not win) { break; }
-            if (d.m_focused_window_id == win->m_id) { d.m_focused_window_id = WindowId::eInvalid; }
+            if (display.m_focused_window_id == win->m_id) { display.m_focused_window_id = WindowId::eInvalid; }
             win->m_mouse_buttons = MouseButtonFlags::eNone;
             if (not win->m_state.m_focused) { break; }
             win->m_state.m_focused = false;
             publish_state(*win);
-            sync_cursor_capture(d, *win);
+            sync_cursor_capture(display, *win);
             emit_event(*win, FocusLostEvent {});
         } break;
         case k_xcb_configure_notify: {
-            const auto & cn = *reinterpret_cast<const xcb_configure_notify_event_t *>(ev.get());
-            auto * win = find_window_by_xid(d, cn.window);
+            const auto & configure_event = *reinterpret_cast<const xcb_configure_notify_event_t *>(event_uh.get());
+            auto * win = find_window_by_xid(display, configure_event.window);
             if (not win) { break; }
-            Position pos {cn.x, cn.y};
-            const bool synthetic = (ev->response_type & 0x80u) != 0u;
+            Position position {configure_event.x, configure_event.y};
+            const bool synthetic = (event_uh->response_type & 0x80u) != 0u;
             if (not synthetic) {
-                const auto tc_cookie = d.m_api_p->translate_coordinates(d.m_connection, win->m_native_window, d.m_screen->root, 0, 0);
-                const XcbPtr<xcb_translate_coordinates_reply_t> tc {
-                    d.m_api_p->translate_coordinates_reply(d.m_connection, tc_cookie, nullptr)};
-                if (tc) { pos = {tc->dst_x, tc->dst_y}; }
+                const auto translate_cookie = display.m_api_p->translate_coordinates(display.m_connection, win->m_native_window, display.m_screen->root, 0, 0);
+                const XcbPtr<xcb_translate_coordinates_reply_t> translate_reply {
+                    display.m_api_p->translate_coordinates_reply(display.m_connection, translate_cookie, nullptr)};
+                if (translate_reply) { position = {translate_reply->dst_x, translate_reply->dst_y}; }
             }
-            const bool pos_changed = (pos != win->m_state.m_position);
-            const PixelSize new_px {cn.width, cn.height};
-            const bool size_changed = (new_px != win->m_state.m_pixel_size) and not new_px.isEmpty();
-            if (pos_changed) { win->m_state.m_position = pos; }
+            const bool pos_changed = (position != win->m_state.m_position);
+            const PixelSize new_pixel_size {configure_event.width, configure_event.height};
+            const bool size_changed = (new_pixel_size != win->m_state.m_pixel_size) and not new_pixel_size.isEmpty();
+            if (pos_changed) { win->m_state.m_position = position; }
             if (size_changed) {
-                win->m_state.m_pixel_size = new_px;
+                win->m_state.m_pixel_size = new_pixel_size;
                 win->m_state.m_logical_size = {
-                    scale_pixel_to_logical(new_px.m_width, d.m_dpi_scale),
-                    scale_pixel_to_logical(new_px.m_height, d.m_dpi_scale),
+                    scale_pixel_to_logical(new_pixel_size.m_width, display.m_dpi_scale),
+                    scale_pixel_to_logical(new_pixel_size.m_height, display.m_dpi_scale),
                 };
                 ++win->m_state.m_resize_epoch;
             }
             if (pos_changed or size_changed) { publish_state(*win); }
-            if (pos_changed) { emit_event(*win, MoveEvent {.m_position = pos}); }
+            if (pos_changed) { emit_event(*win, MoveEvent {.m_position = position}); }
             if (size_changed) {
-                const ResizeEvent rev {
+                const ResizeEvent resize_event {
                     .m_pixel_size = win->m_state.m_pixel_size,
                     .m_logical_size = win->m_state.m_logical_size,
                     .m_resize_epoch = win->m_state.m_resize_epoch,
                 };
-                emit_event(*win, rev);
-                win->m_host.notifyLiveResize(win->m_id, rev);
+                emit_event(*win, resize_event);
+                win->m_host.notifyLiveResize(win->m_id, resize_event);
             }
         } break;
         case k_xcb_map_notify: {
-            const auto & mn = *reinterpret_cast<const xcb_map_notify_event_t *>(ev.get());
-            if (auto * win = find_window_by_xid(d, mn.window)) {
+            const auto & map_event = *reinterpret_cast<const xcb_map_notify_event_t *>(event_uh.get());
+            if (auto * win = find_window_by_xid(display, map_event.window)) {
                 win->m_state.m_visible = true;
                 publish_state(*win);
             }
         } break;
         case k_xcb_unmap_notify: {
-            const auto & un = *reinterpret_cast<const xcb_unmap_notify_event_t *>(ev.get());
-            if (auto * win = find_window_by_xid(d, un.window)) {
+            const auto & unmap_event = *reinterpret_cast<const xcb_unmap_notify_event_t *>(event_uh.get());
+            if (auto * win = find_window_by_xid(display, unmap_event.window)) {
                 win->m_state.m_visible = false;
                 publish_state(*win);
-                sync_cursor_capture(d, *win);
+                sync_cursor_capture(display, *win);
             }
         } break;
         case k_xcb_property_notify: {
-            const auto & pn = *reinterpret_cast<const xcb_property_notify_event_t *>(ev.get());
-            if (pn.atom == d.m_atom_net_wm_state) {
-                if (auto * win = find_window_by_xid(d, pn.window)) { sync_net_wm_state(d, *win); }
+            const auto & property_event = *reinterpret_cast<const xcb_property_notify_event_t *>(event_uh.get());
+            if (property_event.atom == display.m_atom_net_wm_state) {
+                if (auto * win = find_window_by_xid(display, property_event.window)) { sync_net_wm_state(display, *win); }
             }
         } break;
         case k_xcb_client_message: {
-            const auto & cm = *reinterpret_cast<const xcb_client_message_event_t *>(ev.get());
-            if (cm.type != d.m_atom_wm_protocols or cm.data.data32[0] != d.m_atom_wm_delete_window) { break; }
-            auto * win = find_window_by_xid(d, cm.window);
+            const auto & client_message = *reinterpret_cast<const xcb_client_message_event_t *>(event_uh.get());
+            if (client_message.type != display.m_atom_wm_protocols or client_message.data.data32[0] != display.m_atom_wm_delete_window) { break; }
+            auto * win = find_window_by_xid(display, client_message.window);
             if (not win) { break; }
             win->m_state.m_close_requested = true;
             publish_state(*win);
             emit_event(*win, CloseRequestedEvent {});
         } break;
         case k_xcb_ge_generic: {
-            const auto & ge = *reinterpret_cast<const xcb_ge_generic_event_t *>(ev.get());
-            if (d.m_xinput_ready and ge.extension == d.m_xinput_opcode and ge.event_type == k_xcb_xi_raw_motion) {
-                handle_xinput_raw_motion(d, *reinterpret_cast<const xcb_input_raw_motion_event_t *>(ev.get()));
+            const auto & generic_event = *reinterpret_cast<const xcb_ge_generic_event_t *>(event_uh.get());
+            if (display.m_xinput_ready and generic_event.extension == display.m_xinput_opcode and generic_event.event_type == k_xcb_xi_raw_motion) {
+                handle_xinput_raw_motion(display, *reinterpret_cast<const xcb_input_raw_motion_event_t *>(event_uh.get()));
             }
         } break;
         default: break;
@@ -850,44 +849,44 @@ std::span<MonitorInfo> query_monitors(const LinuxDisplayStorage & storage, std::
 
 std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStorage & storage, DisplayHost host) noexcept
 {
-    auto & d = as_disp(storage);
-    if (not d.m_connection or d.m_api_p->connection_has_error(d.m_connection)) {
+    auto & display = as_disp(storage);
+    if (display.m_api_p->connection_has_error(display.m_connection)) {
         return std::unexpected(make_error_code(errc::platform_init_failed));
     }
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->flush(display.m_connection);
     std::size_t processed = 0u;
-    while (auto ev = pop_next_xcb_event(d)) {
-        dispatch_xcb_event(d, std::move(ev));
+    while (auto event_uh = pop_next_xcb_event(display)) {
+        dispatch_xcb_event(display, std::move(event_uh));
         ++processed;
     }
-    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); }
+    if (host.takeWakePending()) { display.m_wake_event_fd.drain(); }
     return processed;
 }
 
 std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std::optional<clock_t::time_point> deadline) noexcept
 {
-    auto & d = as_disp(storage);
-    if (not d.m_connection or d.m_api_p->connection_has_error(d.m_connection)) { return make_error_code(errc::platform_init_failed); }
-    if (host.takeWakePending()) { d.m_wake_event_fd.drain(); return {}; }
-    if (d.m_peeked_event_uh) { return {}; }
-    if (auto * queued = d.m_api_p->poll_for_queued_event(d.m_connection)) {
-        d.m_peeked_event_uh.reset(queued);
+    auto & display = as_disp(storage);
+    if (display.m_api_p->connection_has_error(display.m_connection)) { return make_error_code(errc::platform_init_failed); }
+    if (host.takeWakePending()) { display.m_wake_event_fd.drain(); return {}; }
+    if (display.m_peeked_event_uh) { return {}; }
+    if (auto * queued = display.m_api_p->poll_for_queued_event(display.m_connection)) {
+        display.m_peeked_event_uh.reset(queued);
         return {};
     }
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->flush(display.m_connection);
 
     std::array<pollfd, 2> fds {{
-        {.fd = d.m_api_p->get_file_descriptor(d.m_connection), .events = POLLIN, .revents = 0},
-        {.fd = d.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
+        {.fd = display.m_api_p->get_file_descriptor(display.m_connection), .events = POLLIN, .revents = 0},
+        {.fd = display.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
     }};
-    int ret = 0;
+    int poll_result = 0;
     do {
         const int timeout_ms = compute_poll_timeout_ms(deadline);
-        ret = ::poll(fds.data(), fds.size(), timeout_ms);
-    } while (ret < 0 and errno == EINTR);
-    if (ret < 0) { return make_error_code(errc::platform_init_failed); }
+        poll_result = ::poll(fds.data(), fds.size(), timeout_ms);
+    } while (poll_result < 0 and errno == EINTR);
+    if (poll_result < 0) { return make_error_code(errc::platform_init_failed); }
     if (fds[1].revents & POLLIN) {
-        d.m_wake_event_fd.drain();
+        display.m_wake_event_fd.drain();
         host.clearWakePending();
     }
     return {};
@@ -895,10 +894,9 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std:
 
 bool has_pending_os_events(const LinuxDisplayStorage & storage) noexcept
 {
-    const auto & d = as_disp(storage);
-    if (not d.m_connection) { return false; }
-    if (d.m_peeked_event_uh) { return true; }
-    pollfd pfd {.fd = d.m_api_p->get_file_descriptor(d.m_connection), .events = POLLIN, .revents = 0};
+    const auto & display = as_disp(storage);
+    if (display.m_peeked_event_uh) { return true; }
+    pollfd pfd {.fd = display.m_api_p->get_file_descriptor(display.m_connection), .events = POLLIN, .revents = 0};
     return ::poll(&pfd, 1u, 0) > 0;
 }
 
@@ -908,42 +906,41 @@ void wake(LinuxDisplayStorage & storage) noexcept
 }
 
 std::error_code window_create(
-    LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost host,
+    LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, DisplayHost host,
     WindowSlotIndex slot_index, WindowId id, const WindowOptions & options,
     win::platform::XcbWindowHandle & out_handle, WindowStateSnapshot & out_initial_state) noexcept
 {
-    auto & d = as_disp(display);
-    if (not d.m_connection or not d.m_screen) { return make_error_code(errc::platform_init_failed); }
+    auto & display = as_disp(display_storage);
 
-    const MonitorInfo primary = get_primary_monitor(display).value_or(make_fallback_display_info());
+    const MonitorInfo primary = get_primary_monitor(display_storage).value_or(make_fallback_display_info());
     const LogicalSize logical_size = resolve_initial_logical_size(options, primary);
     const PixelSize pixel_size {
-        scale_logical_to_pixel(logical_size.m_width, d.m_dpi_scale),
-        scale_logical_to_pixel(logical_size.m_height, d.m_dpi_scale),
+        scale_logical_to_pixel(logical_size.m_width, display.m_dpi_scale),
+        scale_logical_to_pixel(logical_size.m_height, display.m_dpi_scale),
     };
     const Position pos = options.getPosition().value_or(Position {
         primary.m_work_origin.m_x + static_cast<std::int32_t>(std::max<std::int64_t>(0, (static_cast<std::int64_t>(primary.m_work_size.m_width) - pixel_size.m_width) / 2)),
         primary.m_work_origin.m_y + static_cast<std::int32_t>(std::max<std::int64_t>(0, (static_cast<std::int64_t>(primary.m_work_size.m_height) - pixel_size.m_height) / 2)),
     });
 
-    const xcb_window_t xwin = d.m_api_p->generate_id(d.m_connection);
+    const xcb_window_t window_id = display.m_api_p->generate_id(display.m_connection);
     const std::uint32_t value_mask = k_xcb_cw_back_pixel | k_xcb_cw_event_mask;
     const std::array<std::uint32_t, 2> value_list {
-        d.m_screen->black_pixel,
+        display.m_screen->black_pixel,
         k_xcb_event_mask_key_press | k_xcb_event_mask_key_release |
         k_xcb_event_mask_button_press | k_xcb_event_mask_button_release |
         k_xcb_event_mask_enter_window | k_xcb_event_mask_leave_window |
         k_xcb_event_mask_pointer_motion | k_xcb_event_mask_structure_notify |
         k_xcb_event_mask_focus_change | k_xcb_event_mask_property_change,
     };
-    d.m_api_p->create_window(
-        d.m_connection, k_xcb_copy_from_parent, xwin, d.m_screen->root,
+    display.m_api_p->create_window(
+        display.m_connection, k_xcb_copy_from_parent, window_id, display.m_screen->root,
         static_cast<std::int16_t>(pos.m_x), static_cast<std::int16_t>(pos.m_y),
         static_cast<std::uint16_t>(pixel_size.m_width), static_cast<std::uint16_t>(pixel_size.m_height),
-        0u, k_xcb_window_class_input_output, d.m_screen->root_visual, value_mask, value_list.data());
+        0u, k_xcb_window_class_input_output, display.m_screen->root_visual, value_mask, value_list.data());
 
     auto * win = std::construct_at(reinterpret_cast<XcbWindowData *>(win_storage.m_bytes), host);
-    win->m_native_window = xwin;
+    win->m_native_window = window_id;
     win->m_slot_index = slot_index;
     win->m_id = id;
     win->m_min_size = options.getMinSize().value_or(LogicalSize {});
@@ -958,7 +955,7 @@ std::error_code window_create(
         .m_pixel_size = pixel_size,
         .m_logical_size = logical_size,
         .m_position = pos,
-        .m_scale = {d.m_dpi_scale, d.m_dpi_scale},
+        .m_scale = {display.m_dpi_scale, display.m_dpi_scale},
         .m_resize_epoch = 1u,
         .m_window_mode = initial_mode,
         .m_cursor_mode = options.getCursorMode(),
@@ -967,10 +964,10 @@ std::error_code window_create(
         .m_close_requested = false,
     };
 
-    if (d.m_atom_wm_protocols != k_xcb_none and d.m_atom_wm_delete_window != k_xcb_none) {
-        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, xwin, d.m_atom_wm_protocols, k_xcb_atom_atom, 32u, 1u, &d.m_atom_wm_delete_window);
+    if (display.m_atom_wm_protocols != k_xcb_none and display.m_atom_wm_delete_window != k_xcb_none) {
+        display.m_api_p->change_property(display.m_connection, k_xcb_prop_mode_replace, window_id, display.m_atom_wm_protocols, k_xcb_atom_atom, 32u, 1u, &display.m_atom_wm_delete_window);
     }
-    window_set_title(display, win_storage, options.getTitle());
+    window_set_title(display_storage, win_storage, options.getTitle());
     {
         std::string_view app_id = options.getPlatformOptions().getAppId();
         if (app_id.empty()) { app_id = config::k_default_app_id; }
@@ -978,160 +975,144 @@ std::error_code window_create(
         std::array<char, 256> wm_class {};
         stdr::copy(clipped, wm_class.begin());
         stdr::copy(clipped, wm_class.begin() + static_cast<std::ptrdiff_t>(clipped.size() + 1u));
-        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, xwin, k_xcb_atom_wm_class, k_xcb_atom_string, 8u, static_cast<std::uint32_t>((clipped.size() + 1u) * 2u), wm_class.data());
+        display.m_api_p->change_property(display.m_connection, k_xcb_prop_mode_replace, window_id, k_xcb_atom_wm_class, k_xcb_atom_string, 8u, static_cast<std::uint32_t>((clipped.size() + 1u) * 2u), wm_class.data());
     }
-    apply_size_hints(d, *win);
-    if (win->m_borderless) { apply_borderless_hint(d, *win); }
+    apply_size_hints(display, *win);
+    if (win->m_borderless) { apply_borderless_hint(display, *win); }
 
-    apply_unmapped_net_wm_state(d, xwin, initial_mode);
+    apply_unmapped_net_wm_state(display, window_id, initial_mode);
 
     if (not hidden) {
-        d.m_api_p->map_window(d.m_connection, xwin);
-        if (initial_mode == WindowMode::eMinimized) { send_wm_change_state_iconic(d, xwin); }
+        display.m_api_p->map_window(display.m_connection, window_id);
+        if (initial_mode == WindowMode::eMinimized) { send_wm_change_state_iconic(display, window_id); }
     }
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->flush(display.m_connection);
 
-    out_handle = win::platform::XcbWindowHandle {.m_connection = d.m_connection, .m_window = xwin};
+    out_handle = win::platform::XcbWindowHandle {.m_connection = display.m_connection, .m_window = window_id};
     out_initial_state = win->m_state;
     return {};
 }
 
-void window_destroy(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, DisplayHost) noexcept
+void window_destroy(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, DisplayHost) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (win.m_native_window != k_xcb_none and d.m_connection) {
-        if (d.m_focused_window_id == win.m_id) { d.m_focused_window_id = WindowId::eInvalid; }
+    if (win.m_native_window != k_xcb_none and display.m_connection) {
+        if (display.m_focused_window_id == win.m_id) { display.m_focused_window_id = WindowId::eInvalid; }
         if (win.m_pointer_grabbed) {
-            d.m_api_p->ungrab_pointer(d.m_connection, k_xcb_current_time);
+            display.m_api_p->ungrab_pointer(display.m_connection, k_xcb_current_time);
             win.m_pointer_grabbed = false;
         }
-        set_cursor_visible(d, win, true);
-        d.m_api_p->destroy_window(d.m_connection, win.m_native_window);
-        d.m_api_p->flush(d.m_connection);
+        set_cursor_visible(display, win, true);
+        display.m_api_p->destroy_window(display.m_connection, win.m_native_window);
+        display.m_api_p->flush(display.m_connection);
         win.m_native_window = k_xcb_none;
     }
     std::destroy_at(&win);
 }
 
-std::error_code window_show(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
+std::error_code window_show(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     win.m_mapped_requested = true;
-    d.m_api_p->map_window(d.m_connection, win.m_native_window);
-    if (win.m_state.m_window_mode == WindowMode::eMinimized) { send_wm_change_state_iconic(d, win.m_native_window); }
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->map_window(display.m_connection, win.m_native_window);
+    if (win.m_state.m_window_mode == WindowMode::eMinimized) { send_wm_change_state_iconic(display, win.m_native_window); }
+    display.m_api_p->flush(display.m_connection);
     win.m_state.m_visible = true;
     publish_state(win);
     return {};
 }
 
-std::error_code window_hide(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
+std::error_code window_hide(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     win.m_mapped_requested = false;
-    d.m_api_p->unmap_window(d.m_connection, win.m_native_window);
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->unmap_window(display.m_connection, win.m_native_window);
+    display.m_api_p->flush(display.m_connection);
     win.m_state.m_visible = false;
     publish_state(win);
-    sync_cursor_capture(d, win);
+    sync_cursor_capture(display, win);
     return {};
 }
 
-std::error_code window_focus(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage) noexcept
+std::error_code window_focus(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
-    if (d.m_atom_net_active_window != k_xcb_none) {
+    if (display.m_atom_net_active_window != k_xcb_none) {
         xcb_client_message_event_t msg {};
         msg.response_type = k_xcb_client_message;
         msg.format = 32u;
         msg.window = win.m_native_window;
-        msg.type = d.m_atom_net_active_window;
+        msg.type = display.m_atom_net_active_window;
         msg.data.data32[0] = 1u;
-        d.m_api_p->send_event(d.m_connection, 0u, d.m_screen->root, k_xcb_event_mask_substructure_redirect | k_xcb_event_mask_substructure_notify, reinterpret_cast<const char *>(&msg));
+        display.m_api_p->send_event(display.m_connection, 0u, display.m_screen->root, k_xcb_event_mask_substructure_redirect | k_xcb_event_mask_substructure_notify, reinterpret_cast<const char *>(&msg));
     }
-    d.m_api_p->set_input_focus(d.m_connection, k_xcb_input_focus_parent, win.m_native_window, k_xcb_current_time);
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->set_input_focus(display.m_connection, k_xcb_input_focus_parent, win.m_native_window, k_xcb_current_time);
+    display.m_api_p->flush(display.m_connection);
     return {};
 }
 
-std::error_code window_set_title(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, std::string_view utf8_title) noexcept
+std::error_code window_set_title(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, std::string_view utf8_title) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     const char * data = "";
     if (not utf8_title.empty()) { data = utf8_title.data(); }
-    const auto len = static_cast<std::uint32_t>(utf8_title.size());
-    if (d.m_atom_net_wm_name != k_xcb_none and d.m_atom_utf8_string != k_xcb_none) {
-        d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, win.m_native_window, d.m_atom_net_wm_name, d.m_atom_utf8_string, 8u, len, data);
+    const auto title_length = static_cast<std::uint32_t>(utf8_title.size());
+    if (display.m_atom_net_wm_name != k_xcb_none and display.m_atom_utf8_string != k_xcb_none) {
+        display.m_api_p->change_property(display.m_connection, k_xcb_prop_mode_replace, win.m_native_window, display.m_atom_net_wm_name, display.m_atom_utf8_string, 8u, title_length, data);
     }
-    d.m_api_p->change_property(d.m_connection, k_xcb_prop_mode_replace, win.m_native_window, k_xcb_atom_wm_name, k_xcb_atom_string, 8u, len, data);
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->change_property(display.m_connection, k_xcb_prop_mode_replace, win.m_native_window, k_xcb_atom_wm_name, k_xcb_atom_string, 8u, title_length, data);
+    display.m_api_p->flush(display.m_connection);
     return {};
 }
 
-std::error_code window_set_logical_size(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, LogicalSize size) noexcept
+std::error_code window_set_logical_size(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, LogicalSize size) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
-    const PixelSize px {scale_logical_to_pixel(size.m_width, d.m_dpi_scale), scale_logical_to_pixel(size.m_height, d.m_dpi_scale)};
-    const bool size_changed = (px != win.m_state.m_pixel_size) or (size != win.m_state.m_logical_size);
-    const std::array<std::uint32_t, 2> vals {px.m_width, px.m_height};
-    d.m_api_p->configure_window(d.m_connection, win.m_native_window, k_xcb_config_window_width | k_xcb_config_window_height, vals.data());
+    const PixelSize pixel_size {scale_logical_to_pixel(size.m_width, display.m_dpi_scale), scale_logical_to_pixel(size.m_height, display.m_dpi_scale)};
+    const bool size_changed = (pixel_size != win.m_state.m_pixel_size) or (size != win.m_state.m_logical_size);
+    const std::array<std::uint32_t, 2> configure_values {pixel_size.m_width, pixel_size.m_height};
+    display.m_api_p->configure_window(display.m_connection, win.m_native_window, k_xcb_config_window_width | k_xcb_config_window_height, configure_values.data());
     if (size_changed) {
-        win.m_state.m_pixel_size = px;
+        win.m_state.m_pixel_size = pixel_size;
         win.m_state.m_logical_size = size;
         ++win.m_state.m_resize_epoch;
     }
-    if (not win.m_resizable) { apply_size_hints(d, win); }
-    d.m_api_p->flush(d.m_connection);
+    if (not win.m_resizable) { apply_size_hints(display, win); }
+    display.m_api_p->flush(display.m_connection);
     if (size_changed) {
         publish_state(win);
-        const ResizeEvent rev {.m_pixel_size = px, .m_logical_size = size, .m_resize_epoch = win.m_state.m_resize_epoch};
-        emit_event(win, rev);
+        emit_event(win, ResizeEvent {.m_pixel_size = pixel_size, .m_logical_size = size, .m_resize_epoch = win.m_state.m_resize_epoch});
     }
     return {};
 }
 
-std::error_code window_set_position(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, Position position) noexcept
+std::error_code window_set_position(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, Position position) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
-    const std::array<std::int32_t, 2> vals {position.m_x, position.m_y};
-    d.m_api_p->configure_window(d.m_connection, win.m_native_window, k_xcb_config_window_x | k_xcb_config_window_y, vals.data());
-    d.m_api_p->flush(d.m_connection);
+    const std::array<std::int32_t, 2> configure_values {position.m_x, position.m_y};
+    display.m_api_p->configure_window(display.m_connection, win.m_native_window, k_xcb_config_window_x | k_xcb_config_window_y, configure_values.data());
+    display.m_api_p->flush(display.m_connection);
     win.m_state.m_position = position;
     publish_state(win);
     return {};
 }
 
-std::error_code window_set_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
+std::error_code window_set_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     const WindowMode prev_mode = win.m_state.m_window_mode;
     if (mode == prev_mode) { return {}; }
     if (not win.m_mapped_requested) {
-        switch (mode) {
-            case WindowMode::eWindowed:
-            case WindowMode::eMinimized:
-            case WindowMode::eMaximized:
-            case WindowMode::eFullscreen:
-                break;
-            default: { return make_error_code(errc::invalid_argument); }
-        }
-        apply_unmapped_net_wm_state(d, win.m_native_window, mode);
-        d.m_api_p->flush(d.m_connection);
+        apply_unmapped_net_wm_state(display, win.m_native_window, mode);
+        display.m_api_p->flush(display.m_connection);
         win.m_state.m_window_mode = mode;
         publish_state(win);
         emit_event(win, WindowModeChangedEvent {.m_mode = mode});
@@ -1139,64 +1120,60 @@ std::error_code window_set_mode(LinuxDisplayStorage & display, PlatformWindowSto
     }
     switch (mode) {
         case WindowMode::eWindowed: {
-            if (prev_mode == WindowMode::eMinimized) { d.m_api_p->map_window(d.m_connection, win.m_native_window); }
-            send_net_wm_state(d, win.m_native_window, 0u, d.m_atom_net_wm_state_fullscreen);
-            send_net_wm_state(d, win.m_native_window, 0u, d.m_atom_net_wm_state_maximized_vert, d.m_atom_net_wm_state_maximized_horz);
+            if (prev_mode == WindowMode::eMinimized) { display.m_api_p->map_window(display.m_connection, win.m_native_window); }
+            send_net_wm_state(display, win.m_native_window, 0u, display.m_atom_net_wm_state_fullscreen);
+            send_net_wm_state(display, win.m_native_window, 0u, display.m_atom_net_wm_state_maximized_vert, display.m_atom_net_wm_state_maximized_horz);
         } break;
         case WindowMode::eMaximized: {
-            if (prev_mode == WindowMode::eMinimized) { d.m_api_p->map_window(d.m_connection, win.m_native_window); }
-            send_net_wm_state(d, win.m_native_window, 0u, d.m_atom_net_wm_state_fullscreen);
-            send_net_wm_state(d, win.m_native_window, 1u, d.m_atom_net_wm_state_maximized_vert, d.m_atom_net_wm_state_maximized_horz);
+            if (prev_mode == WindowMode::eMinimized) { display.m_api_p->map_window(display.m_connection, win.m_native_window); }
+            send_net_wm_state(display, win.m_native_window, 0u, display.m_atom_net_wm_state_fullscreen);
+            send_net_wm_state(display, win.m_native_window, 1u, display.m_atom_net_wm_state_maximized_vert, display.m_atom_net_wm_state_maximized_horz);
         } break;
         case WindowMode::eFullscreen: {
-            if (prev_mode == WindowMode::eMinimized) { d.m_api_p->map_window(d.m_connection, win.m_native_window); }
-            send_net_wm_state(d, win.m_native_window, 0u, d.m_atom_net_wm_state_maximized_vert, d.m_atom_net_wm_state_maximized_horz);
-            send_net_wm_state(d, win.m_native_window, 1u, d.m_atom_net_wm_state_fullscreen);
+            if (prev_mode == WindowMode::eMinimized) { display.m_api_p->map_window(display.m_connection, win.m_native_window); }
+            send_net_wm_state(display, win.m_native_window, 0u, display.m_atom_net_wm_state_maximized_vert, display.m_atom_net_wm_state_maximized_horz);
+            send_net_wm_state(display, win.m_native_window, 1u, display.m_atom_net_wm_state_fullscreen);
         } break;
         case WindowMode::eMinimized: {
-            send_wm_change_state_iconic(d, win.m_native_window);
+            send_wm_change_state_iconic(display, win.m_native_window);
         } break;
-        default: { return make_error_code(errc::invalid_argument); }
     }
-    d.m_api_p->flush(d.m_connection);
+    display.m_api_p->flush(display.m_connection);
     win.m_state.m_window_mode = mode;
     publish_state(win);
-    sync_cursor_capture(d, win);
+    sync_cursor_capture(display, win);
     emit_event(win, WindowModeChangedEvent {.m_mode = mode});
     return {};
 }
 
-std::error_code window_set_resizable(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, bool resizable) noexcept
+std::error_code window_set_resizable(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, bool resizable) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     win.m_resizable = resizable;
-    apply_size_hints(d, win);
-    d.m_api_p->flush(d.m_connection);
+    apply_size_hints(display, win);
+    display.m_api_p->flush(display.m_connection);
     return {};
 }
 
-std::error_code window_set_borderless(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, bool borderless) noexcept
+std::error_code window_set_borderless(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, bool borderless) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     win.m_borderless = borderless;
-    apply_borderless_hint(d, win);
-    d.m_api_p->flush(d.m_connection);
+    apply_borderless_hint(display, win);
+    display.m_api_p->flush(display.m_connection);
     return {};
 }
 
-std::error_code window_set_cursor_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win_storage, CursorMode mode) noexcept
+std::error_code window_set_cursor_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, CursorMode mode) noexcept
 {
-    auto & d = as_disp(display);
+    auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (not d.m_connection or win.m_native_window == k_xcb_none) { return make_error_code(errc::window_not_alive); }
     if (win.m_state.m_cursor_mode == mode) { return {}; }
     win.m_state.m_cursor_mode = mode;
     publish_state(win);
-    sync_cursor_capture(d, win);
+    sync_cursor_capture(display, win);
     emit_event(win, CursorModeChangedEvent {.m_mode = mode});
     return {};
 }

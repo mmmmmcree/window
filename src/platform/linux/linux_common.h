@@ -40,11 +40,11 @@ struct alignas(std::max_align_t) LinuxDisplayStorage
 static_assert(sizeof(LinuxDisplayStorage) <= sizeof(PlatformDisplayStorage));
 static_assert(alignof(LinuxDisplayStorage) <= alignof(PlatformDisplayStorage));
 
-inline LinuxDisplayStorage & as_linux_display(PlatformDisplayStorage & s) noexcept
-{ return *std::launder(reinterpret_cast<LinuxDisplayStorage *>(s.m_bytes)); }
+inline LinuxDisplayStorage & as_linux_display(PlatformDisplayStorage & storage) noexcept
+{ return *std::launder(reinterpret_cast<LinuxDisplayStorage *>(storage.m_bytes)); }
 
-inline const LinuxDisplayStorage & as_linux_display(const PlatformDisplayStorage & s) noexcept
-{ return *std::launder(reinterpret_cast<const LinuxDisplayStorage *>(s.m_bytes)); }
+inline const LinuxDisplayStorage & as_linux_display(const PlatformDisplayStorage & storage) noexcept
+{ return *std::launder(reinterpret_cast<const LinuxDisplayStorage *>(storage.m_bytes)); }
 
 class WakeEventFd
 {
@@ -52,33 +52,33 @@ public:
     bool open() noexcept
     {
         const int fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-        m_fd.store(fd, std::memory_order_release);
+        m_event_fd.store(fd, std::memory_order_release);
         return fd >= 0;
     }
     void close() noexcept
     {
-        if (const int fd = m_fd.exchange(-1, std::memory_order_acq_rel); fd >= 0) { ::close(fd); }
+        if (const int fd = m_event_fd.exchange(-1, std::memory_order_acq_rel); fd >= 0) { ::close(fd); }
     }
     void signal() const noexcept
     {
-        const int fd = m_fd.load(std::memory_order_acquire);
+        const int fd = m_event_fd.load(std::memory_order_acquire);
         if (fd < 0) { return; }
         const std::uint64_t one = 1u;
         while (::write(fd, &one, sizeof(one)) < 0 and errno == EINTR) {}
     }
     void drain() const noexcept
     {
-        const int fd = m_fd.load(std::memory_order_acquire);
+        const int fd = m_event_fd.load(std::memory_order_acquire);
         if (fd < 0) { return; }
-        std::uint64_t val = 0;
+        std::uint64_t value = 0;
         while (true) {
-            const ssize_t count = ::read(fd, &val, sizeof(val));
+            const ssize_t count = ::read(fd, &value, sizeof(value));
             if (count == 0 or (count < 0 and errno != EINTR)) { break; }
         }
     }
-    int getFd() const noexcept { return m_fd.load(std::memory_order_acquire); }
+    int getFd() const noexcept { return m_event_fd.load(std::memory_order_acquire); }
 private:
-    std::atomic<int> m_fd {-1};
+    std::atomic<int> m_event_fd {-1};
 };
 
 inline int compute_poll_timeout_ms(std::optional<clock_t::time_point> deadline) noexcept
@@ -94,12 +94,12 @@ inline int compute_poll_timeout_ms(std::optional<clock_t::time_point> deadline) 
 inline void copy_utf8_truncated(std::string_view src, std::span<char> dst) noexcept
 {
     if (dst.empty()) { return; }
-    std::size_t n = std::min(src.size(), dst.size() - 1u);
-    if (n < src.size()) {
-        while (n > 0u and (static_cast<unsigned char>(src[n]) & 0xC0u) == 0x80u) { --n; }
+    std::size_t copy_length = std::min(src.size(), dst.size() - 1u);
+    if (copy_length < src.size()) {
+        while (copy_length > 0u and (static_cast<unsigned char>(src[copy_length]) & 0xC0u) == 0x80u) { --copy_length; }
     }
-    if (n > 0u) { stdr::copy(src.substr(0u, n), dst.begin()); }
-    dst[n] = '\0';
+    if (copy_length > 0u) { stdr::copy(src.substr(0u, copy_length), dst.begin()); }
+    dst[copy_length] = '\0';
 }
 
 inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) noexcept
@@ -109,10 +109,7 @@ inline std::uint32_t scale_logical_to_pixel(std::uint32_t logical, float scale) 
 
 inline std::uint32_t scale_pixel_to_logical(std::uint32_t pixel, float scale) noexcept
 {
-    if (pixel == 0u) { return 0u; }
-    double s = 1.0;
-    if (scale > 0.0f) { s = static_cast<double>(scale); }
-    return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(pixel) / s)));
+    return std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(pixel) / static_cast<double>(scale))));
 }
 
 inline MonitorInfo make_fallback_display_info() noexcept
@@ -132,15 +129,13 @@ inline MonitorInfo make_fallback_display_info() noexcept
 inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, const MonitorInfo & primary) noexcept
 {
     if (const auto ratio = options.getSizeRatio()) {
-        float scale = 1.0f;
-        if (primary.m_scale.m_x > 0.0f) { scale = primary.m_scale.m_x; }
-        std::uint32_t work_w = primary.m_pixel_size.m_width;
-        if (primary.m_work_size.m_width > 0u) { work_w = primary.m_work_size.m_width; }
-        std::uint32_t work_h = primary.m_pixel_size.m_height;
-        if (primary.m_work_size.m_height > 0u) { work_h = primary.m_work_size.m_height; }
-        const auto pw = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_w) * ratio->first)));
-        const auto ph = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_h) * ratio->second)));
-        return {scale_pixel_to_logical(pw, scale), scale_pixel_to_logical(ph, scale)};
+        std::uint32_t work_width = primary.m_pixel_size.m_width;
+        if (primary.m_work_size.m_width > 0u) { work_width = primary.m_work_size.m_width; }
+        std::uint32_t work_height = primary.m_pixel_size.m_height;
+        if (primary.m_work_size.m_height > 0u) { work_height = primary.m_work_size.m_height; }
+        const auto pixel_width = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_width) * ratio->first)));
+        const auto pixel_height = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::lround(static_cast<double>(work_height) * ratio->second)));
+        return {scale_pixel_to_logical(pixel_width, primary.m_scale.m_x), scale_pixel_to_logical(pixel_height, primary.m_scale.m_x)};
     }
     return options.getLogicalSize();
 }
@@ -150,20 +145,20 @@ constexpr char key_code_to_ascii(KeyCode key, KeyModifierFlags modifiers) noexce
     if (utils::has_any_flags(modifiers, KeyModifierFlags::eControl | KeyModifierFlags::eAlt | KeyModifierFlags::eSuper)) { return '\0'; }
     const bool shift = utils::has_flags(modifiers, KeyModifierFlags::eShift);
     const bool caps = utils::has_flags(modifiers, KeyModifierFlags::eCapsLock);
-    const auto u = std::to_underlying(key);
-    if (u >= std::to_underlying(KeyCode::eA) and u <= std::to_underlying(KeyCode::eZ)) {
+    const auto key_value = std::to_underlying(key);
+    if (key_value >= std::to_underlying(KeyCode::eA) and key_value <= std::to_underlying(KeyCode::eZ)) {
         char base = 'a';
         if (shift != caps) { base = 'A'; }
-        return static_cast<char>(base + (u - std::to_underlying(KeyCode::eA)));
+        return static_cast<char>(base + (key_value - std::to_underlying(KeyCode::eA)));
     }
-    if (u >= std::to_underlying(KeyCode::eDigit0) and u <= std::to_underlying(KeyCode::eDigit9)) {
+    if (key_value >= std::to_underlying(KeyCode::eDigit0) and key_value <= std::to_underlying(KeyCode::eDigit9)) {
         constexpr std::array<char, 10> k_shifted {')', '!', '@', '#', '$', '%', '^', '&', '*', '('};
-        const auto idx = static_cast<std::size_t>(u - std::to_underlying(KeyCode::eDigit0));
-        if (shift) { return k_shifted[idx]; }
-        return static_cast<char>('0' + idx);
+        const auto digit_index = static_cast<std::size_t>(key_value - std::to_underlying(KeyCode::eDigit0));
+        if (shift) { return k_shifted[digit_index]; }
+        return static_cast<char>('0' + digit_index);
     }
-    if (u >= std::to_underlying(KeyCode::eKp0) and u <= std::to_underlying(KeyCode::eKp9)) {
-        return static_cast<char>('0' + (u - std::to_underlying(KeyCode::eKp0)));
+    if (key_value >= std::to_underlying(KeyCode::eKp0) and key_value <= std::to_underlying(KeyCode::eKp9)) {
+        return static_cast<char>('0' + (key_value - std::to_underlying(KeyCode::eKp0)));
     }
     switch (key) {
         case KeyCode::eSpace: { return ' '; }
