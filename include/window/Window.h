@@ -48,7 +48,7 @@ public:
     Window(Window && other) noexcept :
         m_display_impl_sh(std::move(other.m_display_impl_sh)),
         m_slot_index(std::exchange(other.m_slot_index, {})),
-        m_id(std::exchange(other.m_id, WindowId::eInvalid)),
+        m_id(std::exchange(other.m_id, WindowId::Invalid)),
         m_native_handle(std::exchange(other.m_native_handle, {})) {}
     Window & operator=(const Window &) = delete;
     Window & operator=(Window && other) noexcept
@@ -57,7 +57,7 @@ public:
             (void)this->destroy();
             m_display_impl_sh = std::move(other.m_display_impl_sh);
             m_slot_index = std::exchange(other.m_slot_index, {});
-            m_id = std::exchange(other.m_id, WindowId::eInvalid);
+            m_id = std::exchange(other.m_id, WindowId::Invalid);
             m_native_handle = std::exchange(other.m_native_handle, {});
         }
         return *this;
@@ -73,10 +73,10 @@ public:
     LCF_WINDOW_API std::error_code setTitle(std::string_view utf8_title) noexcept;
     LCF_WINDOW_API std::error_code setLogicalSize(LogicalSize size) noexcept;
     LCF_WINDOW_API std::error_code setPosition(Position position) noexcept;
-    LCF_WINDOW_API std::error_code setMode(WindowMode mode) noexcept;
+    LCF_WINDOW_API std::error_code setMode(EWindowMode mode) noexcept;
     LCF_WINDOW_API std::error_code setResizable(bool resizable) noexcept;
     LCF_WINDOW_API std::error_code setBorderless(bool borderless) noexcept;
-    LCF_WINDOW_API std::error_code setCursorMode(CursorMode mode) noexcept;
+    LCF_WINDOW_API std::error_code setCursorMode(ECursorMode mode) noexcept;
     LCF_WINDOW_API std::error_code destroy() noexcept;
 private:
     Window(
@@ -90,7 +90,7 @@ private:
 private:
     utils::SharedHandle<details::DisplayImpl *> m_display_impl_sh {};
     details::WindowSlotIndex m_slot_index {};
-    WindowId m_id = WindowId::eInvalid;
+    WindowId m_id = WindowId::Invalid;
     platform::WindowHandle m_native_handle {};
 };
 

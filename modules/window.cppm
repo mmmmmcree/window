@@ -38,20 +38,20 @@ using lcf::win::operator&=;
 using lcf::win::operator^=;
 
 // Enumerations
-using lcf::win::BackendKind;
+using lcf::win::EBackendKind;
 using lcf::win::WindowId;
 using lcf::win::is_valid;
-using lcf::win::DisplayFlags;
-using lcf::win::WindowFlags;
-using lcf::win::WindowMode;
-using lcf::win::CursorMode;
-using lcf::win::OverflowPolicy;
-using lcf::win::KeyCode;
-using lcf::win::KeyModifierFlags;
-using lcf::win::MouseButton;
-using lcf::win::MouseButtonFlags;
+using lcf::win::EDisplayFlags;
+using lcf::win::EWindowFlags;
+using lcf::win::EWindowMode;
+using lcf::win::ECursorMode;
+using lcf::win::EOverflowPolicy;
+using lcf::win::EKeyCode;
+using lcf::win::EKeyModifierFlags;
+using lcf::win::EMouseButton;
+using lcf::win::EMouseButtonFlags;
 using lcf::win::to_mouse_button_flag;
-using lcf::win::ScrollMode;
+using lcf::win::EScrollMode;
 
 // Value structs
 using lcf::win::StorageRequirements;

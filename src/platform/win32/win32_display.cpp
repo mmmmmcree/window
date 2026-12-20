@@ -89,7 +89,7 @@ BOOL CALLBACK monitor_list_proc(HMONITOR monitor, HDC, LPRECT, LPARAM lparam) no
 
 } // namespace
 
-BackendKind backend_kind(const PlatformDisplayStorage &) noexcept { return BackendKind::eWin32; }
+EBackendKind backend_kind(const PlatformDisplayStorage &) noexcept { return EBackendKind::Win32; }
 
 std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept
 {
@@ -98,7 +98,7 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     display_p->m_owner_thread_id = GetCurrentThreadId();
     display_p->m_shcore_dll_uh.reset(LoadLibraryW(L"shcore.dll"));
     const utils::BorrowedHandle<HMODULE> shcore_bh {display_p->m_shcore_dll_uh.get()};
-    if (options.getDpiAwareness() == win::platform::DisplayOptions::DpiAwareness::ePerMonitorV2) {
+    if (options.getDpiAwareness() == win::platform::DisplayOptions::EDpiAwareness::PerMonitorV2) {
         enable_process_dpi_awareness(shcore_bh);
     }
 

@@ -22,9 +22,9 @@ namespace lcf::win::details {
 
 namespace stdr = std::ranges;
 
-constexpr bool try_coalesce_payload(CursorMoveEvent & prev, const CursorMoveEvent & next, DisplayFlags flags) noexcept
+constexpr bool try_coalesce_payload(CursorMoveEvent & prev, const CursorMoveEvent & next, EDisplayFlags flags) noexcept
 {
-    if (utils::has_flags(flags, DisplayFlags::eNoCoalesceCursorMoves) or prev.m_buttons != next.m_buttons) { return false; }
+    if (utils::has_flags(flags, EDisplayFlags::NoCoalesceCursorMoves) or prev.m_buttons != next.m_buttons) { return false; }
     prev.m_x = next.m_x;
     prev.m_y = next.m_y;
     prev.m_delta_x += next.m_delta_x;
@@ -32,30 +32,30 @@ constexpr bool try_coalesce_payload(CursorMoveEvent & prev, const CursorMoveEven
     return true;
 }
 
-constexpr bool try_coalesce_payload(RawMouseDeltaEvent & prev, const RawMouseDeltaEvent & next, DisplayFlags flags) noexcept
+constexpr bool try_coalesce_payload(RawMouseDeltaEvent & prev, const RawMouseDeltaEvent & next, EDisplayFlags flags) noexcept
 {
-    if (utils::has_flags(flags, DisplayFlags::eNoCoalesceCursorMoves) or prev.m_buttons != next.m_buttons) { return false; }
+    if (utils::has_flags(flags, EDisplayFlags::NoCoalesceCursorMoves) or prev.m_buttons != next.m_buttons) { return false; }
     prev.m_delta_x += next.m_delta_x;
     prev.m_delta_y += next.m_delta_y;
     return true;
 }
 
-constexpr bool try_coalesce_payload(ResizeEvent & prev, const ResizeEvent & next, DisplayFlags flags) noexcept
+constexpr bool try_coalesce_payload(ResizeEvent & prev, const ResizeEvent & next, EDisplayFlags flags) noexcept
 {
-    if (utils::has_flags(flags, DisplayFlags::eNoCoalesceResizes)) { return false; }
+    if (utils::has_flags(flags, EDisplayFlags::NoCoalesceResizes)) { return false; }
     prev = next;
     return true;
 }
 
 template <typename PayloadT>
-constexpr bool try_coalesce_payload(PayloadT &, const PayloadT &, DisplayFlags) noexcept { return false; }
+constexpr bool try_coalesce_payload(PayloadT &, const PayloadT &, EDisplayFlags) noexcept { return false; }
 
 class EventRingBuffer
 {
 public:
     static constexpr StorageRequirements get_storage_requirements(std::size_t capacity) noexcept
     { return utils::details::container_overhead(1u) + utils::storage_requirements_of<Event>(capacity); }
-    EventRingBuffer(std::size_t capacity, OverflowPolicy overflow_policy, DisplayFlags flags, std::pmr::memory_resource & resource) :
+    EventRingBuffer(std::size_t capacity, EOverflowPolicy overflow_policy, EDisplayFlags flags, std::pmr::memory_resource & resource) :
         m_ring(capacity, Event {}, std::addressof(resource)),
         m_overflow_policy(overflow_policy),
         m_flags(flags) {}
@@ -70,7 +70,7 @@ public:
         const bool was_empty = (m_count == 0u);
         if (m_count == m_ring.size()) {
             m_dropped_count.fetch_add(1u, std::memory_order_relaxed);
-            if (m_overflow_policy == OverflowPolicy::eDropNewest) { return false; }
+            if (m_overflow_policy == EOverflowPolicy::DropNewest) { return false; }
             m_ring[m_tail] = event;
             m_tail = (m_tail + 1u) % m_ring.size();
             m_head = m_tail;
@@ -130,8 +130,8 @@ private:
     std::size_t m_head = 0;
     std::size_t m_tail = 0;
     std::size_t m_count = 0;
-    OverflowPolicy m_overflow_policy = OverflowPolicy::eDropOldest;
-    DisplayFlags m_flags = DisplayFlags::eNone;
+    EOverflowPolicy m_overflow_policy = EOverflowPolicy::DropOldest;
+    EDisplayFlags m_flags = EDisplayFlags::None;
     std::atomic<std::size_t> m_pending_count {0};
     std::atomic<std::uint64_t> m_dropped_count {0};
 };

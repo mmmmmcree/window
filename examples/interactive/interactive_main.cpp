@@ -41,20 +41,20 @@ struct LiveResizeMonitor
     std::atomic<std::uint64_t> m_live_events {0};
 };
 
-constexpr std::string_view cursor_mode_name(win::CursorMode mode) noexcept
+constexpr std::string_view cursor_mode_name(win::ECursorMode mode) noexcept
 {
     constexpr std::array<std::string_view, 4> k_names {"Normal", "Hidden", "Confined", "Locked(RawInput)"};
     const auto idx = static_cast<std::size_t>(std::to_underlying(mode));
     return idx < k_names.size() ? k_names[idx] : "Unknown";
 }
 
-constexpr std::string_view window_mode_name(win::WindowMode mode) noexcept
+constexpr std::string_view window_mode_name(win::EWindowMode mode) noexcept
 {
     switch (mode) {
-        case win::WindowMode::eWindowed: return "Windowed";
-        case win::WindowMode::eMinimized: return "Minimized";
-        case win::WindowMode::eMaximized: return "Maximized";
-        case win::WindowMode::eFullscreen: return "Fullscreen";
+        case win::EWindowMode::Windowed: return "Windowed";
+        case win::EWindowMode::Minimized: return "Minimized";
+        case win::EWindowMode::Maximized: return "Maximized";
+        case win::EWindowMode::Fullscreen: return "Fullscreen";
     }
     return "Unknown";
 }
@@ -83,7 +83,7 @@ int main(int argc, char ** argv)
     win::WindowOptions win_options;
     win_options.setTitle("lcf::win interactive example - F11 Fullscreen / L Lock / H Hide / C Confine / N Normal / Esc Quit")
         .setSizeRatio(0.5f, 0.5f);
-    if (smoke_mode) { win_options.addFlags(win::WindowFlags::eHidden); }
+    if (smoke_mode) { win_options.addFlags(win::EWindowFlags::Hidden); }
     auto expected_window = display.createWindow(win_options);
     if (not expected_window) { std::cerr << std::format("Display::createWindow failed: {}\n", expected_window.error().message()); return 1; }
     auto window = std::move(*expected_window);
@@ -118,12 +118,12 @@ int main(int argc, char ** argv)
             } else if constexpr (std::is_same_v<T, win::KeyPressedEvent>) {
                 std::cout << std::format("[KeyPressed] key={} scancode={:#x}\n", std::to_underlying(payload.getKey()), payload.getNativeScancode());
                 switch (payload.getKey()) {
-                    case win::KeyCode::eEscape: { running.store(false, std::memory_order_release); display.wake(); } break;
-                    case win::KeyCode::eF11: { toggle_fullscreen_req.store(true, std::memory_order_release); display.wake(); } break;
-                    case win::KeyCode::eL: { requested_cursor_mode.store(std::to_underlying(win::CursorMode::eLocked), std::memory_order_release); display.wake(); } break;
-                    case win::KeyCode::eH: { requested_cursor_mode.store(std::to_underlying(win::CursorMode::eHidden), std::memory_order_release); display.wake(); } break;
-                    case win::KeyCode::eC: { requested_cursor_mode.store(std::to_underlying(win::CursorMode::eConfined), std::memory_order_release); display.wake(); } break;
-                    case win::KeyCode::eN: { requested_cursor_mode.store(std::to_underlying(win::CursorMode::eNormal), std::memory_order_release); display.wake(); } break;
+                    case win::EKeyCode::Escape: { running.store(false, std::memory_order_release); display.wake(); } break;
+                    case win::EKeyCode::F11: { toggle_fullscreen_req.store(true, std::memory_order_release); display.wake(); } break;
+                    case win::EKeyCode::L: { requested_cursor_mode.store(std::to_underlying(win::ECursorMode::Locked), std::memory_order_release); display.wake(); } break;
+                    case win::EKeyCode::H: { requested_cursor_mode.store(std::to_underlying(win::ECursorMode::Hidden), std::memory_order_release); display.wake(); } break;
+                    case win::EKeyCode::C: { requested_cursor_mode.store(std::to_underlying(win::ECursorMode::Confined), std::memory_order_release); display.wake(); } break;
+                    case win::EKeyCode::N: { requested_cursor_mode.store(std::to_underlying(win::ECursorMode::Normal), std::memory_order_release); display.wake(); } break;
                     default: break;
                 }
             } else if constexpr (std::is_same_v<T, win::RawMouseDeltaEvent>) {
@@ -156,10 +156,10 @@ int main(int argc, char ** argv)
             resize_monitor.onLiveResize(id, event);
         });
         if (toggle_fullscreen_req.exchange(false, std::memory_order_acq_rel)) {
-            window.setMode(window.getStateSnapshot().isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eFullscreen);
+            window.setMode(window.getStateSnapshot().isFullscreen() ? win::EWindowMode::Windowed : win::EWindowMode::Fullscreen);
         }
         if (const int next_cursor = requested_cursor_mode.exchange(-1, std::memory_order_acq_rel); next_cursor >= 0) {
-            window.setCursorMode(static_cast<win::CursorMode>(next_cursor));
+            window.setCursorMode(static_cast<win::ECursorMode>(next_cursor));
         }
         if (running.load(std::memory_order_acquire) and display.canWait()) { display.wait(); }
     }

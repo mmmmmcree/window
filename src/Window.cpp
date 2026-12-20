@@ -60,7 +60,7 @@ std::error_code Window::setLogicalSize(LogicalSize size) noexcept
 std::error_code Window::setPosition(Position position) noexcept
 { return mutate_window(m_display_impl_sh.borrow(), m_slot_index, m_id, &details::platform::window_set_position, position); }
 
-std::error_code Window::setMode(WindowMode mode) noexcept
+std::error_code Window::setMode(EWindowMode mode) noexcept
 {
     if (not details::is_valid_window_mode(mode)) { return make_error_code(errc::invalid_argument); }
     return mutate_window(m_display_impl_sh.borrow(), m_slot_index, m_id, &details::platform::window_set_mode, mode);
@@ -72,14 +72,14 @@ std::error_code Window::setResizable(bool resizable) noexcept
 std::error_code Window::setBorderless(bool borderless) noexcept
 { return mutate_window(m_display_impl_sh.borrow(), m_slot_index, m_id, &details::platform::window_set_borderless, borderless); }
 
-std::error_code Window::setCursorMode(CursorMode mode) noexcept
+std::error_code Window::setCursorMode(ECursorMode mode) noexcept
 { return mutate_window(m_display_impl_sh.borrow(), m_slot_index, m_id, &details::platform::window_set_cursor_mode, mode); }
 
 std::error_code Window::destroy() noexcept
 {
     if (not m_display_impl_sh) { return {}; }
     if (const auto ec = m_display_impl_sh->destroySlot(m_slot_index, m_id)) { return ec; }
-    m_id = WindowId::eInvalid;
+    m_id = WindowId::Invalid;
     m_slot_index = {};
     m_native_handle = {};
     m_display_impl_sh.reset();

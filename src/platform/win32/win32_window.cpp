@@ -59,8 +59,8 @@ void sync_cursor_capture(Win32WindowData & window_data) noexcept
     const bool allow_lock = window_data.m_state.m_focused and window_data.m_state.m_visible
         and not window_data.m_state.isMinimized() and not window_data.m_in_size_move and not window_data.m_in_menu_loop;
     const bool want_clip = allow_lock
-        and (window_data.m_state.m_cursor_mode == CursorMode::eConfined or window_data.m_state.m_cursor_mode == CursorMode::eLocked);
-    const bool want_raw = allow_lock and (window_data.m_state.m_cursor_mode == CursorMode::eLocked);
+        and (window_data.m_state.m_cursor_mode == ECursorMode::Confined or window_data.m_state.m_cursor_mode == ECursorMode::Locked);
+    const bool want_raw = allow_lock and (window_data.m_state.m_cursor_mode == ECursorMode::Locked);
 
     if (want_clip) {
         RECT screen_rect {};
@@ -81,16 +81,16 @@ void sync_cursor_capture(Win32WindowData & window_data) noexcept
     POINT cursor_pos {};
     RECT screen_rect {};
     if (GetCursorPos(&cursor_pos) and get_client_screen_rect(hwnd, screen_rect) and PtInRect(&screen_rect, cursor_pos)) {
-        const bool hide = allow_lock and (window_data.m_state.m_cursor_mode == CursorMode::eHidden or window_data.m_state.m_cursor_mode == CursorMode::eLocked);
+        const bool hide = allow_lock and (window_data.m_state.m_cursor_mode == ECursorMode::Hidden or window_data.m_state.m_cursor_mode == ECursorMode::Locked);
         if (hide) { SetCursor(nullptr); }
         else { SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512))); }
     }
 }
 
-constexpr MouseButton mouse_xbutton_of(WPARAM wparam) noexcept
+constexpr EMouseButton mouse_xbutton_of(WPARAM wparam) noexcept
 {
-    if (GET_XBUTTON_WPARAM(wparam) == XBUTTON1) { return MouseButton::eX1; }
-    return MouseButton::eX2;
+    if (GET_XBUTTON_WPARAM(wparam) == XBUTTON1) { return EMouseButton::X1; }
+    return EMouseButton::X2;
 }
 
 DWORD compute_live_windowed_style(const Win32WindowData & window_data) noexcept
@@ -100,7 +100,7 @@ DWORD compute_live_windowed_style(const Win32WindowData & window_data) noexcept
     return style;
 }
 
-void handle_mouse_button(Win32WindowData & window_data, MouseButton button, bool pressed, LPARAM lparam) noexcept
+void handle_mouse_button(Win32WindowData & window_data, EMouseButton button, bool pressed, LPARAM lparam) noexcept
 {
     const HWND hwnd = window_data.m_hwnd_uh.get();
     const float pos_x = static_cast<float>(GET_X_LPARAM(lparam));
@@ -109,16 +109,16 @@ void handle_mouse_button(Win32WindowData & window_data, MouseButton button, bool
     window_data.m_last_mouse_y = pos_y;
     window_data.m_has_last_mouse = true;
 
-    const MouseButtonFlags bit = to_mouse_button_flag(button);
-    const MouseButtonFlags previous_buttons = window_data.m_mouse_buttons;
+    const EMouseButtonFlags bit = to_mouse_button_flag(button);
+    const EMouseButtonFlags previous_buttons = window_data.m_mouse_buttons;
     if (pressed) {
         window_data.m_mouse_buttons |= bit;
-        if (previous_buttons == MouseButtonFlags::eNone and window_data.m_state.m_cursor_mode != CursorMode::eLocked) { SetCapture(hwnd); }
+        if (previous_buttons == EMouseButtonFlags::None and window_data.m_state.m_cursor_mode != ECursorMode::Locked) { SetCapture(hwnd); }
     } else {
         window_data.m_mouse_buttons &= ~bit;
-        if (window_data.m_mouse_buttons == MouseButtonFlags::eNone and GetCapture() == hwnd) { ReleaseCapture(); }
+        if (window_data.m_mouse_buttons == EMouseButtonFlags::None and GetCapture() == hwnd) { ReleaseCapture(); }
     }
-    const KeyModifierFlags modifiers = query_key_modifiers();
+    const EKeyModifierFlags modifiers = query_key_modifiers();
     if (pressed) {
         emit_event(window_data, MouseButtonPressedEvent {.m_x = pos_x, .m_y = pos_y, .m_modifiers = modifiers, .m_button = button, .m_buttons = window_data.m_mouse_buttons});
     } else {
@@ -139,7 +139,7 @@ bool adjust_window_rect(const Win32DisplayData & display, HWND hwnd, RECT & rect
 
 void handle_raw_input(Win32WindowData & window_data, LPARAM lparam) noexcept
 {
-    if (window_data.m_state.m_cursor_mode != CursorMode::eLocked or not window_data.m_state.m_focused or window_data.m_in_size_move) { return; }
+    if (window_data.m_state.m_cursor_mode != ECursorMode::Locked or not window_data.m_state.m_focused or window_data.m_in_size_move) { return; }
     alignas(RAWINPUT) std::array<std::byte, sizeof(RAWINPUT) + 64u> stack_buffer {};
     UINT size = static_cast<UINT>(stack_buffer.size());
     if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, stack_buffer.data(), &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1)) { return; }
@@ -215,13 +215,13 @@ TextInputEvent encode_utf8_codepoint(char32_t codepoint) noexcept
     return event;
 }
 
-constexpr int show_cmd_for_mode(WindowMode mode) noexcept
+constexpr int show_cmd_for_mode(EWindowMode mode) noexcept
 {
     switch (mode) {
-        case WindowMode::eWindowed: return SW_SHOWNORMAL;
-        case WindowMode::eMinimized: return SW_SHOWMINIMIZED;
-        case WindowMode::eMaximized: return SW_SHOWMAXIMIZED;
-        case WindowMode::eFullscreen: return SW_SHOW;
+        case EWindowMode::Windowed: return SW_SHOWNORMAL;
+        case EWindowMode::Minimized: return SW_SHOWMINIMIZED;
+        case EWindowMode::Maximized: return SW_SHOWMAXIMIZED;
+        case EWindowMode::Fullscreen: return SW_SHOW;
     }
     return SW_SHOWNORMAL;
 }
@@ -231,8 +231,8 @@ void apply_windowed_style(Win32WindowData & window_data) noexcept
     if (window_data.m_fullscreen_style_active) { return; }
     const HWND hwnd = window_data.m_hwnd_uh.get();
     DWORD style = compute_live_windowed_style(window_data);
-    if (window_data.m_state.m_window_mode == WindowMode::eMaximized) { style |= WS_MAXIMIZE; }
-    else if (window_data.m_state.m_window_mode == WindowMode::eMinimized) { style |= WS_MINIMIZE; }
+    if (window_data.m_state.m_window_mode == EWindowMode::Maximized) { style |= WS_MAXIMIZE; }
+    else if (window_data.m_state.m_window_mode == EWindowMode::Minimized) { style |= WS_MINIMIZE; }
     SetWindowLongPtrW(hwnd, GWL_STYLE, static_cast<LONG_PTR>(style));
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 }
@@ -303,11 +303,11 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case WM_SIZE: {
             const auto pixel_width = static_cast<std::uint32_t>(LOWORD(lparam));
             const auto pixel_height = static_cast<std::uint32_t>(HIWORD(lparam));
-            const WindowMode prev_mode = window_data.m_state.m_window_mode;
-            WindowMode next_mode = WindowMode::eWindowed;
-            if (wparam == SIZE_MINIMIZED) { next_mode = WindowMode::eMinimized; }
-            else if (window_data.m_fullscreen_style_active) { next_mode = WindowMode::eFullscreen; }
-            else if (wparam == SIZE_MAXIMIZED) { next_mode = WindowMode::eMaximized; }
+            const EWindowMode prev_mode = window_data.m_state.m_window_mode;
+            EWindowMode next_mode = EWindowMode::Windowed;
+            if (wparam == SIZE_MINIMIZED) { next_mode = EWindowMode::Minimized; }
+            else if (window_data.m_fullscreen_style_active) { next_mode = EWindowMode::Fullscreen; }
+            else if (wparam == SIZE_MAXIMIZED) { next_mode = EWindowMode::Maximized; }
             const PixelSize prev_pixel_size = window_data.m_state.m_pixel_size;
             const float scale = sanitize_scale(window_data.m_state.m_scale.m_x);
             window_data.m_state.m_pixel_size = {pixel_width, pixel_height};
@@ -318,7 +318,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             publish_state(window_data);
             if (next_mode != prev_mode) {
                 emit_event(window_data, WindowModeChangedEvent {.m_mode = next_mode});
-                if (next_mode == WindowMode::eMinimized or prev_mode == WindowMode::eMinimized) { sync_cursor_capture(window_data); }
+                if (next_mode == EWindowMode::Minimized or prev_mode == EWindowMode::Minimized) { sync_cursor_capture(window_data); }
             }
             if (size_changed) {
                 const ResizeEvent resize_event {
@@ -379,7 +379,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         } return 0;
         case WM_KILLFOCUS: {
             window_data.m_state.m_focused = false;
-            window_data.m_mouse_buttons = MouseButtonFlags::eNone;
+            window_data.m_mouse_buttons = EMouseButtonFlags::None;
             window_data.m_high_surrogate = 0;
             if (GetCapture() == hwnd) { ReleaseCapture(); }
             publish_state(window_data);
@@ -390,10 +390,10 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case WM_EXITSIZEMOVE: { window_data.m_in_size_move = false; sync_cursor_capture(window_data); } return 0;
         case WM_ENTERMENULOOP: { window_data.m_in_menu_loop = true; sync_cursor_capture(window_data); } return 0;
         case WM_EXITMENULOOP: { window_data.m_in_menu_loop = false; sync_cursor_capture(window_data); } return 0;
-        case WM_CAPTURECHANGED: { window_data.m_mouse_buttons = MouseButtonFlags::eNone; } return 0;
+        case WM_CAPTURECHANGED: { window_data.m_mouse_buttons = EMouseButtonFlags::None; } return 0;
         case WM_SETCURSOR: {
             if (LOWORD(lparam) == HTCLIENT and window_data.m_state.m_focused and not window_data.m_in_size_move and not window_data.m_in_menu_loop
-                and (window_data.m_state.m_cursor_mode == CursorMode::eHidden or window_data.m_state.m_cursor_mode == CursorMode::eLocked)) {
+                and (window_data.m_state.m_cursor_mode == ECursorMode::Hidden or window_data.m_state.m_cursor_mode == ECursorMode::Locked)) {
                 SetCursor(nullptr);
                 return TRUE;
             }
@@ -407,13 +407,13 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             const bool extended = (static_cast<std::uint64_t>(lparam) & (1ull << 24u)) != 0u;
             if (is_altgr_synthetic_ctrl(hwnd, wparam, extended)) { return 0; }
             std::uint32_t native_scancode = 0;
-            KeyCode key = translate_scancode(wparam, lparam, native_scancode);
-            if (key == KeyCode::eUnknown and wparam == VK_SHIFT) {
+            EKeyCode key = translate_scancode(wparam, lparam, native_scancode);
+            if (key == EKeyCode::Unknown and wparam == VK_SHIFT) {
                 const UINT mapped = MapVirtualKeyW(native_scancode & 0xFFu, MAPVK_VSC_TO_VK_EX);
-                if (mapped == VK_RSHIFT) { key = KeyCode::eRightShift; }
-                else { key = KeyCode::eLeftShift; }
+                if (mapped == VK_RSHIFT) { key = EKeyCode::RightShift; }
+                else { key = EKeyCode::LeftShift; }
             }
-            const KeyModifierFlags modifiers = query_key_modifiers();
+            const EKeyModifierFlags modifiers = query_key_modifiers();
             if (not pressed) {
                 emit_event(window_data, KeyReleasedEvent {.m_native_scancode = native_scancode, .m_key = key, .m_modifiers = modifiers});
             } else if (repeat) {
@@ -451,7 +451,7 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 TrackMouseEvent(&track);
                 emit_event(window_data, CursorEnterEvent {});
             }
-            if (window_data.m_state.m_cursor_mode == CursorMode::eLocked and window_data.m_state.m_focused and not window_data.m_in_size_move) { return 0; }
+            if (window_data.m_state.m_cursor_mode == ECursorMode::Locked and window_data.m_state.m_focused and not window_data.m_in_size_move) { return 0; }
             const float pos_x = static_cast<float>(GET_X_LPARAM(lparam));
             const float pos_y = static_cast<float>(GET_Y_LPARAM(lparam));
             float delta_x = 0.0f;
@@ -470,21 +470,21 @@ LRESULT CALLBACK win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             window_data.m_has_last_mouse = false;
             emit_event(window_data, CursorLeaveEvent {});
         } return 0;
-        case WM_LBUTTONDOWN: { handle_mouse_button(window_data, MouseButton::eLeft, true, lparam); } return 0;
-        case WM_LBUTTONUP: { handle_mouse_button(window_data, MouseButton::eLeft, false, lparam); } return 0;
-        case WM_RBUTTONDOWN: { handle_mouse_button(window_data, MouseButton::eRight, true, lparam); } return 0;
-        case WM_RBUTTONUP: { handle_mouse_button(window_data, MouseButton::eRight, false, lparam); } return 0;
-        case WM_MBUTTONDOWN: { handle_mouse_button(window_data, MouseButton::eMiddle, true, lparam); } return 0;
-        case WM_MBUTTONUP: { handle_mouse_button(window_data, MouseButton::eMiddle, false, lparam); } return 0;
+        case WM_LBUTTONDOWN: { handle_mouse_button(window_data, EMouseButton::Left, true, lparam); } return 0;
+        case WM_LBUTTONUP: { handle_mouse_button(window_data, EMouseButton::Left, false, lparam); } return 0;
+        case WM_RBUTTONDOWN: { handle_mouse_button(window_data, EMouseButton::Right, true, lparam); } return 0;
+        case WM_RBUTTONUP: { handle_mouse_button(window_data, EMouseButton::Right, false, lparam); } return 0;
+        case WM_MBUTTONDOWN: { handle_mouse_button(window_data, EMouseButton::Middle, true, lparam); } return 0;
+        case WM_MBUTTONUP: { handle_mouse_button(window_data, EMouseButton::Middle, false, lparam); } return 0;
         case WM_XBUTTONDOWN: { handle_mouse_button(window_data, mouse_xbutton_of(wparam), true, lparam); } return TRUE; // Win32 requires TRUE for XBUTTON.
         case WM_XBUTTONUP: { handle_mouse_button(window_data, mouse_xbutton_of(wparam), false, lparam); } return TRUE;
         case WM_MOUSEWHEEL: {
             const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
-            emit_event(window_data, MouseScrollEvent {.m_delta_x = 0.0f, .m_delta_y = delta, .m_modifiers = query_key_modifiers(), .m_mode = ScrollMode::eLines});
+            emit_event(window_data, MouseScrollEvent {.m_delta_x = 0.0f, .m_delta_y = delta, .m_modifiers = query_key_modifiers(), .m_mode = EScrollMode::Lines});
         } return 0;
         case k_wm_mouse_hwheel: {
             const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
-            emit_event(window_data, MouseScrollEvent {.m_delta_x = delta, .m_delta_y = 0.0f, .m_modifiers = query_key_modifiers(), .m_mode = ScrollMode::eLines});
+            emit_event(window_data, MouseScrollEvent {.m_delta_x = delta, .m_delta_y = 0.0f, .m_modifiers = query_key_modifiers(), .m_mode = EScrollMode::Lines});
         } return 0;
         case WM_SHOWWINDOW: {
             window_data.m_state.m_visible = (wparam != FALSE);
@@ -513,8 +513,8 @@ std::error_code window_create(
 {
     auto & display = display_of(display_storage);
     auto * window_data_p = std::construct_at(reinterpret_cast<Win32WindowData *>(window_storage.m_bytes), display, host, slot_index, id);
-    window_data_p->m_resizable = utils::has_flags(options.getFlags(), WindowFlags::eResizable);
-    window_data_p->m_borderless = utils::has_flags(options.getFlags(), WindowFlags::eBorderless);
+    window_data_p->m_resizable = utils::has_flags(options.getFlags(), EWindowFlags::Resizable);
+    window_data_p->m_borderless = utils::has_flags(options.getFlags(), EWindowFlags::Borderless);
     window_data_p->m_suppress_events = true;
     window_data_p->m_min_size = options.getMinSize();
     window_data_p->m_max_size = options.getMaxSize();
@@ -570,15 +570,15 @@ std::error_code window_create(
     const float actual_scale = dpi_to_scale(query_window_dpi(display, hwnd));
     window_data_p->m_state.m_scale = {actual_scale, actual_scale};
     refresh_client_geometry(*window_data_p);
-    const WindowMode initial_mode = options.getMode();
-    if (initial_mode == WindowMode::eFullscreen) {
+    const EWindowMode initial_mode = options.getMode();
+    if (initial_mode == EWindowMode::Fullscreen) {
         if (const auto ec = enter_fullscreen_style(*window_data_p)) {
             std::destroy_at(window_data_p);
             return ec;
         }
     }
     window_data_p->m_state.m_window_mode = initial_mode;
-    if (not utils::has_flags(options.getFlags(), WindowFlags::eHidden)) {
+    if (not utils::has_flags(options.getFlags(), EWindowFlags::Hidden)) {
         ShowWindow(hwnd, show_cmd_for_mode(initial_mode));
         window_data_p->m_state.m_visible = true;
         window_data_p->m_state.m_focused = (GetForegroundWindow() == hwnd);
@@ -669,17 +669,17 @@ std::error_code window_set_position(PlatformDisplayStorage & display_storage, Pl
     return {};
 }
 
-std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage & window_storage, WindowMode mode) noexcept
+std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage & window_storage, EWindowMode mode) noexcept
 {
     auto & window_data = window_of(window_storage);
     if (mode == window_data.m_state.m_window_mode) { return {}; }
     const HWND hwnd = window_data.m_hwnd_uh.get();
     const bool visible = window_data.m_state.m_visible;
     switch (mode) {
-        case WindowMode::eFullscreen: {
+        case EWindowMode::Fullscreen: {
             if (const auto ec = enter_fullscreen_style(window_data)) { return ec; }
         } break;
-        case WindowMode::eWindowed: {
+        case EWindowMode::Windowed: {
             if (window_data.m_fullscreen_style_active) {
                 int target_show_cmd = SW_HIDE;
                 if (visible) { target_show_cmd = SW_SHOWNORMAL; }
@@ -688,7 +688,7 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
                 ShowWindow(hwnd, SW_SHOWNORMAL);
             }
         } break;
-        case WindowMode::eMaximized: {
+        case EWindowMode::Maximized: {
             if (window_data.m_fullscreen_style_active) {
                 int target_show_cmd = SW_HIDE;
                 if (visible) { target_show_cmd = SW_SHOWMAXIMIZED; }
@@ -697,7 +697,7 @@ std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage 
                 ShowWindow(hwnd, SW_SHOWMAXIMIZED);
             }
         } break;
-        case WindowMode::eMinimized: {
+        case EWindowMode::Minimized: {
             if (visible) { ShowWindow(hwnd, SW_SHOWMINIMIZED); }
             else if (window_data.m_fullscreen_style_active) { exit_fullscreen_style(window_data, SW_HIDE); }
         } break;
@@ -727,7 +727,7 @@ std::error_code window_set_borderless(PlatformDisplayStorage &, PlatformWindowSt
     return {};
 }
 
-std::error_code window_set_cursor_mode(PlatformDisplayStorage &, PlatformWindowStorage & window_storage, CursorMode mode) noexcept
+std::error_code window_set_cursor_mode(PlatformDisplayStorage &, PlatformWindowStorage & window_storage, ECursorMode mode) noexcept
 {
     auto & window_data = window_of(window_storage);
     if (window_data.m_state.m_cursor_mode == mode) { return {}; }

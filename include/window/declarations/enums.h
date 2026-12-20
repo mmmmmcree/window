@@ -9,117 +9,117 @@
 LCF_WINDOW_EXPORT
 namespace lcf::win {
 
-enum class BackendKind : std::uint8_t
+enum class EBackendKind : std::uint8_t
 {
-    eUnknown = 0,
-    eWin32,
-    eXcb,
-    eWayland,
-    eCocoa,
+    Unknown = 0,
+    Win32,
+    Xcb,
+    Wayland,
+    Cocoa,
 };
 
-enum class WindowId : std::uint32_t { eInvalid = 0 };
+enum class WindowId : std::uint32_t { Invalid = 0 };
 
-constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::eInvalid; }
+constexpr bool is_valid(WindowId id) noexcept { return id != WindowId::Invalid; }
 
-enum class DisplayFlags : std::uint8_t
+enum class EDisplayFlags : std::uint8_t
 {
-    eNone = 0x0u,
-    eNoCoalesceCursorMoves = 0x1u << 0,
-    eNoCoalesceResizes = 0x1u << 1,
+    None = 0x0u,
+    NoCoalesceCursorMoves = 0x1u << 0,
+    NoCoalesceResizes = 0x1u << 1,
 };
 
-enum class WindowFlags : std::uint32_t
+enum class EWindowFlags : std::uint32_t
 {
-    eNone = 0x0u,
-    eResizable = 0x1u << 0,
-    eBorderless = 0x1u << 1,
-    eHidden = 0x1u << 2,
-    eHighDpi = 0x1u << 3,
+    None = 0x0u,
+    Resizable = 0x1u << 0,
+    Borderless = 0x1u << 1,
+    Hidden = 0x1u << 2,
+    HighDpi = 0x1u << 3,
 };
 
-enum class WindowMode : std::uint8_t
+enum class EWindowMode : std::uint8_t
 {
-    eWindowed = 0,
-    eMinimized,
-    eMaximized,
-    eFullscreen,
+    Windowed = 0,
+    Minimized,
+    Maximized,
+    Fullscreen,
 };
 
-enum class CursorMode : std::uint8_t
+enum class ECursorMode : std::uint8_t
 {
-    eNormal = 0,
-    eHidden,
-    eConfined,
-    eLocked, // Hidden + confined + raw relative deltas.
+    Normal = 0,
+    Hidden,
+    Confined,
+    Locked, // Hidden + confined + raw relative deltas.
 };
 
-enum class OverflowPolicy : std::uint8_t { eDropOldest = 0, eDropNewest };
+enum class EOverflowPolicy : std::uint8_t { DropOldest = 0, DropNewest };
 
 // Physical layout-independent key codes (USB HID Usage Page 0x07 / SDL3 scancode model).
-enum class KeyCode : std::uint16_t
+enum class EKeyCode : std::uint16_t
 {
-    eUnknown = 0,
-    eA, eB, eC, eD, eE, eF, eG, eH, eI, eJ, eK, eL, eM,
-    eN, eO, eP, eQ, eR, eS, eT, eU, eV, eW, eX, eY, eZ,
-    eDigit0, eDigit1, eDigit2, eDigit3, eDigit4,
-    eDigit5, eDigit6, eDigit7, eDigit8, eDigit9,
-    eF1, eF2, eF3, eF4, eF5, eF6, eF7, eF8, eF9, eF10, eF11, eF12,
-    eF13, eF14, eF15, eF16, eF17, eF18, eF19, eF20, eF21, eF22, eF23, eF24,
-    eEscape, eEnter, eTab, eBackspace, eSpace,
-    eInsert, eDelete, eHome, eEnd, ePageUp, ePageDown,
-    ePrintScreen, ePause,
-    eLeft, eRight, eUp, eDown,
-    eMinus, eEqual, eLeftBracket, eRightBracket, eBackslash,
-    eSemicolon, eApostrophe, eGrave, eComma, ePeriod, eSlash,
-    eCapsLock, eScrollLock, eNumLock,
-    eLeftShift, eRightShift, eLeftControl, eRightControl,
-    eLeftAlt, eRightAlt, eLeftSuper, eRightSuper, eMenu,
-    eKp0, eKp1, eKp2, eKp3, eKp4, eKp5, eKp6, eKp7, eKp8, eKp9,
-    eKpDecimal, eKpDivide, eKpMultiply, eKpSubtract, eKpAdd, eKpEnter, eKpEqual,
+    Unknown = 0,
+    A, B, C, D, E, F, G, H, I, J, K, L, M,
+    N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    Digit0, Digit1, Digit2, Digit3, Digit4,
+    Digit5, Digit6, Digit7, Digit8, Digit9,
+    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24,
+    Escape, Enter, Tab, Backspace, Space,
+    Insert, Delete, Home, End, PageUp, PageDown,
+    PrintScreen, Pause,
+    Left, Right, Up, Down,
+    Minus, Equal, LeftBracket, RightBracket, Backslash,
+    Semicolon, Apostrophe, Grave, Comma, Period, Slash,
+    CapsLock, ScrollLock, NumLock,
+    LeftShift, RightShift, LeftControl, RightControl,
+    LeftAlt, RightAlt, LeftSuper, RightSuper, Menu,
+    Kp0, Kp1, Kp2, Kp3, Kp4, Kp5, Kp6, Kp7, Kp8, Kp9,
+    KpDecimal, KpDivide, KpMultiply, KpSubtract, KpAdd, KpEnter, KpEqual,
 };
 
-enum class KeyModifierFlags : std::uint16_t
+enum class EKeyModifierFlags : std::uint16_t
 {
-    eNone = 0x0u,
-    eShift = 0x1u << 0,
-    eControl = 0x1u << 1,
-    eAlt = 0x1u << 2,
-    eSuper = 0x1u << 3,
-    eCapsLock = 0x1u << 4,
-    eNumLock = 0x1u << 5,
+    None = 0x0u,
+    Shift = 0x1u << 0,
+    Control = 0x1u << 1,
+    Alt = 0x1u << 2,
+    Super = 0x1u << 3,
+    CapsLock = 0x1u << 4,
+    NumLock = 0x1u << 5,
 };
 
-enum class MouseButton : std::uint8_t { eLeft = 0, eRight, eMiddle, eX1, eX2 };
+enum class EMouseButton : std::uint8_t { Left = 0, Right, Middle, X1, X2 };
 
-enum class MouseButtonFlags : std::uint8_t
+enum class EMouseButtonFlags : std::uint8_t
 {
-    eNone = 0x0u,
-    eLeft = 0x1u << 0,
-    eRight = 0x1u << 1,
-    eMiddle = 0x1u << 2,
-    eX1 = 0x1u << 3,
-    eX2 = 0x1u << 4,
+    None = 0x0u,
+    Left = 0x1u << 0,
+    Right = 0x1u << 1,
+    Middle = 0x1u << 2,
+    X1 = 0x1u << 3,
+    X2 = 0x1u << 4,
 };
 
-constexpr MouseButtonFlags to_mouse_button_flag(MouseButton button) noexcept
+constexpr EMouseButtonFlags to_mouse_button_flag(EMouseButton button) noexcept
 {
     switch (button) {
-        case MouseButton::eLeft: return MouseButtonFlags::eLeft;
-        case MouseButton::eRight: return MouseButtonFlags::eRight;
-        case MouseButton::eMiddle: return MouseButtonFlags::eMiddle;
-        case MouseButton::eX1: return MouseButtonFlags::eX1;
-        case MouseButton::eX2: return MouseButtonFlags::eX2;
+        case EMouseButton::Left: return EMouseButtonFlags::Left;
+        case EMouseButton::Right: return EMouseButtonFlags::Right;
+        case EMouseButton::Middle: return EMouseButtonFlags::Middle;
+        case EMouseButton::X1: return EMouseButtonFlags::X1;
+        case EMouseButton::X2: return EMouseButtonFlags::X2;
     }
-    return MouseButtonFlags::eNone;
+    return EMouseButtonFlags::None;
 }
 
-enum class ScrollMode : std::uint8_t { eLines = 0, ePixels };
+enum class EScrollMode : std::uint8_t { Lines = 0, Pixels };
 
 template <typename Enum>
 concept win_enum_flags_c =
-    std::same_as<Enum, DisplayFlags> or std::same_as<Enum, WindowFlags>
-    or std::same_as<Enum, KeyModifierFlags> or std::same_as<Enum, MouseButtonFlags>;
+    std::same_as<Enum, EDisplayFlags> or std::same_as<Enum, EWindowFlags>
+    or std::same_as<Enum, EKeyModifierFlags> or std::same_as<Enum, EMouseButtonFlags>;
 
 } // namespace lcf::win
 

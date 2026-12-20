@@ -26,7 +26,7 @@ inline constexpr std::size_t k_platform_window_storage_bytes = 1024;
 struct alignas(std::max_align_t) PlatformDisplayStorage { std::byte m_bytes[k_platform_display_storage_bytes] {}; };
 struct alignas(std::max_align_t) PlatformWindowStorage { std::byte m_bytes[k_platform_window_storage_bytes] {}; };
 
-BackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept;
+EBackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept;
 
 std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept;
 
@@ -67,12 +67,12 @@ std::error_code window_set_logical_size(PlatformDisplayStorage & display, Platfo
 
 std::error_code window_set_position(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, Position position) noexcept;
 
-std::error_code window_set_mode(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, WindowMode mode) noexcept;
+std::error_code window_set_mode(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, EWindowMode mode) noexcept;
 
 std::error_code window_set_resizable(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, bool resizable) noexcept;
 
 std::error_code window_set_borderless(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, bool borderless) noexcept;
 
-std::error_code window_set_cursor_mode(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, CursorMode mode) noexcept;
+std::error_code window_set_cursor_mode(PlatformDisplayStorage & display, PlatformWindowStorage & window_storage, ECursorMode mode) noexcept;
 
 } // namespace lcf::win::details::platform

@@ -35,8 +35,8 @@ auto dispatch_backend(Storage & storage, WaylandFn wayland_fn, XcbFn xcb_fn, Arg
     auto & linux_display = as_linux_display(storage);
     using Result = decltype(wayland_fn(linux_display, std::forward<Args>(args)...));
     switch (linux_display.m_backend_kind) {
-        case BackendKind::eWayland: return wayland_fn(linux_display, std::forward<Args>(args)...);
-        case BackendKind::eXcb: return xcb_fn(linux_display, std::forward<Args>(args)...);
+        case EBackendKind::Wayland: return wayland_fn(linux_display, std::forward<Args>(args)...);
+        case EBackendKind::Xcb: return xcb_fn(linux_display, std::forward<Args>(args)...);
         default: break;
     }
     if constexpr (std::is_void_v<Result>) { return; }
@@ -47,7 +47,7 @@ auto dispatch_backend(Storage & storage, WaylandFn wayland_fn, XcbFn xcb_fn, Arg
 
 } // namespace
 
-BackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept
+EBackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept
 {
     return as_linux_display(storage).m_backend_kind;
 }
@@ -55,21 +55,21 @@ BackendKind backend_kind(const PlatformDisplayStorage & storage) noexcept
 std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept
 {
     auto * linux_display_p = std::construct_at(reinterpret_cast<LinuxDisplayStorage *>(storage.m_bytes));
-    using Pref = win::platform::DisplayOptions::BackendPreference;
+    using Pref = win::platform::DisplayOptions::EBackendPreference;
     Pref preference = options.getBackendPreference();
     if (const char * env_value = std::getenv("LCF_WINDOW_BACKEND"); env_value and env_value[0] != '\0') {
         const std::string_view backend_name {env_value};
-        if (backend_name == "wayland") { preference = Pref::eWaylandOnly; }
-        else if (backend_name == "xcb" or backend_name == "x11") { preference = Pref::eXcbOnly; }
+        if (backend_name == "wayland") { preference = Pref::WaylandOnly; }
+        else if (backend_name == "xcb" or backend_name == "x11") { preference = Pref::XcbOnly; }
     }
 
-    const auto try_backend = [&](auto init_fn, BackendKind kind) noexcept -> std::error_code {
+    const auto try_backend = [&](auto init_fn, EBackendKind kind) noexcept -> std::error_code {
         if (const auto ec = init_fn(*linux_display_p, host)) { return ec; }
         linux_display_p->m_backend_kind = kind;
         return {};
     };
-    const auto try_wayland = [&]() noexcept { return try_backend(&linux_wayland::display_init, BackendKind::eWayland); };
-    const auto try_xcb = [&]() noexcept { return try_backend(&linux_xcb::display_init, BackendKind::eXcb); };
+    const auto try_wayland = [&]() noexcept { return try_backend(&linux_wayland::display_init, EBackendKind::Wayland); };
+    const auto try_xcb = [&]() noexcept { return try_backend(&linux_xcb::display_init, EBackendKind::Xcb); };
     const auto fail = [&](std::error_code ec) noexcept {
         std::destroy_at(linux_display_p);
         return ec;
@@ -88,16 +88,16 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
     };
 
     switch (preference) {
-        case Pref::eWaylandOnly: {
+        case Pref::WaylandOnly: {
             if (const auto ec = try_wayland()) { return fail(ec); }
             return {};
         }
-        case Pref::eXcbOnly: {
+        case Pref::XcbOnly: {
             if (const auto ec = try_xcb()) { return fail(ec); }
             return {};
         }
-        case Pref::ePreferXcb: return try_ordered("DISPLAY", try_xcb, "WAYLAND_DISPLAY", try_wayland);
-        case Pref::eAuto:
+        case Pref::PreferXcb: return try_ordered("DISPLAY", try_xcb, "WAYLAND_DISPLAY", try_wayland);
+        case Pref::Auto:
         default: return try_ordered("WAYLAND_DISPLAY", try_wayland, "DISPLAY", try_xcb);
     }
 }
@@ -106,7 +106,7 @@ void display_shutdown(PlatformDisplayStorage & storage, DisplayHost host) noexce
 {
     dispatch_backend(storage, &linux_wayland::display_shutdown, &linux_xcb::display_shutdown, host);
     auto & linux_display = as_linux_display(storage);
-    linux_display.m_backend_kind = BackendKind::eUnknown;
+    linux_display.m_backend_kind = EBackendKind::Unknown;
     std::destroy_at(&linux_display);
 }
 
@@ -141,13 +141,13 @@ std::error_code window_create(
 {
     auto & linux_display = as_linux_display(display_storage);
     switch (linux_display.m_backend_kind) {
-        case BackendKind::eWayland: {
+        case EBackendKind::Wayland: {
             win::platform::WaylandWindowHandle handle {};
             if (const auto ec = linux_wayland::window_create(linux_display, window_storage, host, slot_index, id, options, handle, out_initial_state)) { return ec; }
             out_handle = handle;
             return {};
         }
-        case BackendKind::eXcb: {
+        case EBackendKind::Xcb: {
             win::platform::XcbWindowHandle handle {};
             if (const auto ec = linux_xcb::window_create(linux_display, window_storage, host, slot_index, id, options, handle, out_initial_state)) { return ec; }
             out_handle = handle;
@@ -178,7 +178,7 @@ std::error_code window_set_logical_size(PlatformDisplayStorage & display, Platfo
 std::error_code window_set_position(PlatformDisplayStorage & display, PlatformWindowStorage & win, Position position) noexcept
 { return dispatch_backend(display, &linux_wayland::window_set_position, &linux_xcb::window_set_position, win, position); }
 
-std::error_code window_set_mode(PlatformDisplayStorage & display, PlatformWindowStorage & win, WindowMode mode) noexcept
+std::error_code window_set_mode(PlatformDisplayStorage & display, PlatformWindowStorage & win, EWindowMode mode) noexcept
 { return dispatch_backend(display, &linux_wayland::window_set_mode, &linux_xcb::window_set_mode, win, mode); }
 
 std::error_code window_set_resizable(PlatformDisplayStorage & display, PlatformWindowStorage & win, bool resizable) noexcept
@@ -187,7 +187,7 @@ std::error_code window_set_resizable(PlatformDisplayStorage & display, PlatformW
 std::error_code window_set_borderless(PlatformDisplayStorage & display, PlatformWindowStorage & win, bool borderless) noexcept
 { return dispatch_backend(display, &linux_wayland::window_set_borderless, &linux_xcb::window_set_borderless, win, borderless); }
 
-std::error_code window_set_cursor_mode(PlatformDisplayStorage & display, PlatformWindowStorage & win, CursorMode mode) noexcept
+std::error_code window_set_cursor_mode(PlatformDisplayStorage & display, PlatformWindowStorage & win, ECursorMode mode) noexcept
 { return dispatch_backend(display, &linux_wayland::window_set_cursor_mode, &linux_xcb::window_set_cursor_mode, win, mode); }
 
 } // namespace lcf::win::details::platform

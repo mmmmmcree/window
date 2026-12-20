@@ -12,7 +12,7 @@
 * **固定 `std::pmr::memory_resource`（稳态零堆分配）**：`lcf::win::utils::storage_requirements_of<lcf::win::Display>(options)` 精确计算 `Display`、窗口槽位池与事件环形队列所需的字节数与对齐。
 * **v1 窗口与输入能力**：
   * 多窗口管理、全链路 UTF-8 标题、可恢复位置的无边框全屏、Per-Monitor V2 High-DPI、`WM_DPICHANGED` 正确处理、无闪烁缩放与模态 Live-Resize 观察者。
-  * 物理扫描码键盘事件（严格区分左右修饰键、过滤 AltGr 伪 Ctrl）、鼠标按键与捕获、高精度纵横滚轮、高频鼠标移动与缩放事件自动合并，以及 `CursorMode`（`eNormal` / `eHidden` / `eConfined` / 基于 Win32 Raw Input `WM_INPUT` 的 `eLocked` 相对锁定模式）。
+  * 物理扫描码键盘事件（严格区分左右修饰键、过滤 AltGr 伪 Ctrl）、鼠标按键与捕获、高精度纵横滚轮、高频鼠标移动与缩放事件自动合并，以及 `ECursorMode`（`Normal` / `Hidden` / `Confined` / 基于 Win32 Raw Input `WM_INPUT` 的 `Locked` 相对锁定模式）。
 * **双模式与动静构建**：同时支持传统头文件与 C++23 Named Module（`-DLCF_WINDOW_USE_MODULES=ON`），支持 `BUILD_SHARED_LIBS=ON/OFF`。
 
 ## 构建与验证

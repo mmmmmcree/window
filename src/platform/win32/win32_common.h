@@ -88,7 +88,7 @@ struct Win32WindowData
     Win32DisplayData & m_display;
     DisplayHost m_host;
     UniqueHwnd m_hwnd_uh {};
-    WindowId m_id = WindowId::eInvalid;
+    WindowId m_id = WindowId::Invalid;
     WindowSlotIndex m_slot_index {};
     WindowStateSnapshot m_state {};
     WINDOWPLACEMENT m_saved_placement {};
@@ -100,7 +100,7 @@ struct Win32WindowData
     std::optional<LogicalSize> m_max_size {};
     bool m_resizable = true;
     bool m_borderless = false;
-    MouseButtonFlags m_mouse_buttons = MouseButtonFlags::eNone;
+    EMouseButtonFlags m_mouse_buttons = EMouseButtonFlags::None;
     float m_last_mouse_x = 0.0f;
     float m_last_mouse_y = 0.0f;
     bool m_has_last_mouse = false;

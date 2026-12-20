@@ -46,12 +46,12 @@ std::error_code window_set_logical_size(LinuxDisplayStorage & display, PlatformW
 
 std::error_code window_set_position(LinuxDisplayStorage & display, PlatformWindowStorage & win, Position position) noexcept;
 
-std::error_code window_set_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win, WindowMode mode) noexcept;
+std::error_code window_set_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win, EWindowMode mode) noexcept;
 
 std::error_code window_set_resizable(LinuxDisplayStorage & display, PlatformWindowStorage & win, bool resizable) noexcept;
 
 std::error_code window_set_borderless(LinuxDisplayStorage & display, PlatformWindowStorage & win, bool borderless) noexcept;
 
-std::error_code window_set_cursor_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win, CursorMode mode) noexcept;
+std::error_code window_set_cursor_mode(LinuxDisplayStorage & display, PlatformWindowStorage & win, ECursorMode mode) noexcept;
 
 } // namespace lcf::win::details::platform::linux_wayland

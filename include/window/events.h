@@ -52,38 +52,38 @@ struct DpiChangedEvent
 
 struct KeyPressedEvent
 {
-    constexpr KeyCode getKey() const noexcept { return m_key; }
+    constexpr EKeyCode getKey() const noexcept { return m_key; }
     constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
-    constexpr KeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
+    constexpr EKeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
     constexpr bool operator==(const KeyPressedEvent &) const noexcept = default;
 
     std::uint32_t m_native_scancode = 0;
-    KeyCode m_key = KeyCode::eUnknown;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
+    EKeyCode m_key = EKeyCode::Unknown;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
 };
 
 struct KeyRepeatEvent
 {
-    constexpr KeyCode getKey() const noexcept { return m_key; }
+    constexpr EKeyCode getKey() const noexcept { return m_key; }
     constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
-    constexpr KeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
+    constexpr EKeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
     constexpr bool operator==(const KeyRepeatEvent &) const noexcept = default;
 
     std::uint32_t m_native_scancode = 0;
-    KeyCode m_key = KeyCode::eUnknown;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
+    EKeyCode m_key = EKeyCode::Unknown;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
 };
 
 struct KeyReleasedEvent
 {
-    constexpr KeyCode getKey() const noexcept { return m_key; }
+    constexpr EKeyCode getKey() const noexcept { return m_key; }
     constexpr std::uint32_t getNativeScancode() const noexcept { return m_native_scancode; }
-    constexpr KeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
+    constexpr EKeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
     constexpr bool operator==(const KeyReleasedEvent &) const noexcept = default;
 
     std::uint32_t m_native_scancode = 0;
-    KeyCode m_key = KeyCode::eUnknown;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
+    EKeyCode m_key = EKeyCode::Unknown;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
 };
 
 struct TextInputEvent
@@ -102,89 +102,89 @@ struct CursorMoveEvent
     constexpr float getY() const noexcept { return m_y; }
     constexpr float getDeltaX() const noexcept { return m_delta_x; }
     constexpr float getDeltaY() const noexcept { return m_delta_y; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    constexpr EMouseButtonFlags getButtons() const noexcept { return m_buttons; }
     constexpr bool operator==(const CursorMoveEvent &) const noexcept = default;
 
     float m_x = 0.0f;
     float m_y = 0.0f;
     float m_delta_x = 0.0f;
     float m_delta_y = 0.0f;
-    MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
+    EMouseButtonFlags m_buttons = EMouseButtonFlags::None;
 };
 
-// Unaccelerated hardware relative motion emitted in CursorMode::eLocked (e.g. Win32 Raw Input).
+// Unaccelerated hardware relative motion emitted in ECursorMode::Locked (e.g. Win32 Raw Input).
 struct RawMouseDeltaEvent
 {
     constexpr float getDeltaX() const noexcept { return m_delta_x; }
     constexpr float getDeltaY() const noexcept { return m_delta_y; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    constexpr EMouseButtonFlags getButtons() const noexcept { return m_buttons; }
     constexpr bool operator==(const RawMouseDeltaEvent &) const noexcept = default;
 
     float m_delta_x = 0.0f;
     float m_delta_y = 0.0f;
-    MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
+    EMouseButtonFlags m_buttons = EMouseButtonFlags::None;
 };
 
 struct MouseButtonPressedEvent
 {
-    constexpr MouseButton getButton() const noexcept { return m_button; }
+    constexpr EMouseButton getButton() const noexcept { return m_button; }
     constexpr float getX() const noexcept { return m_x; }
     constexpr float getY() const noexcept { return m_y; }
-    constexpr KeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    constexpr EKeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
+    constexpr EMouseButtonFlags getButtons() const noexcept { return m_buttons; }
     constexpr bool operator==(const MouseButtonPressedEvent &) const noexcept = default;
 
     float m_x = 0.0f;
     float m_y = 0.0f;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
-    MouseButton m_button = MouseButton::eLeft;
-    MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
+    EMouseButton m_button = EMouseButton::Left;
+    EMouseButtonFlags m_buttons = EMouseButtonFlags::None;
 };
 
 struct MouseButtonReleasedEvent
 {
-    constexpr MouseButton getButton() const noexcept { return m_button; }
+    constexpr EMouseButton getButton() const noexcept { return m_button; }
     constexpr float getX() const noexcept { return m_x; }
     constexpr float getY() const noexcept { return m_y; }
-    constexpr KeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
-    constexpr MouseButtonFlags getButtons() const noexcept { return m_buttons; }
+    constexpr EKeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
+    constexpr EMouseButtonFlags getButtons() const noexcept { return m_buttons; }
     constexpr bool operator==(const MouseButtonReleasedEvent &) const noexcept = default;
 
     float m_x = 0.0f;
     float m_y = 0.0f;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
-    MouseButton m_button = MouseButton::eLeft;
-    MouseButtonFlags m_buttons = MouseButtonFlags::eNone;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
+    EMouseButton m_button = EMouseButton::Left;
+    EMouseButtonFlags m_buttons = EMouseButtonFlags::None;
 };
 
 struct MouseScrollEvent
 {
     constexpr float getDeltaX() const noexcept { return m_delta_x; }
     constexpr float getDeltaY() const noexcept { return m_delta_y; }
-    constexpr ScrollMode getMode() const noexcept { return m_mode; }
-    constexpr KeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
+    constexpr EScrollMode getMode() const noexcept { return m_mode; }
+    constexpr EKeyModifierFlags getModifiers() const noexcept { return m_modifiers; }
     constexpr bool operator==(const MouseScrollEvent &) const noexcept = default;
 
     float m_delta_x = 0.0f; // +X = right, +Y = up/forward.
     float m_delta_y = 0.0f;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
-    ScrollMode m_mode = ScrollMode::eLines;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
+    EScrollMode m_mode = EScrollMode::Lines;
 };
 
 struct WindowModeChangedEvent
 {
-    constexpr WindowMode getMode() const noexcept { return m_mode; }
+    constexpr EWindowMode getMode() const noexcept { return m_mode; }
     constexpr bool operator==(const WindowModeChangedEvent &) const noexcept = default;
 
-    WindowMode m_mode = WindowMode::eWindowed;
+    EWindowMode m_mode = EWindowMode::Windowed;
 };
 
 struct CursorModeChangedEvent
 {
-    constexpr CursorMode getMode() const noexcept { return m_mode; }
+    constexpr ECursorMode getMode() const noexcept { return m_mode; }
     constexpr bool operator==(const CursorModeChangedEvent &) const noexcept = default;
 
-    CursorMode m_mode = CursorMode::eNormal;
+    ECursorMode m_mode = ECursorMode::Normal;
 };
 
 using EventPayload = std::variant<
@@ -214,7 +214,7 @@ struct Event
     constexpr const EventPayload & getPayload() const noexcept { return m_payload; }
     constexpr bool operator==(const Event &) const noexcept = default;
 
-    WindowId m_window_id = WindowId::eInvalid;
+    WindowId m_window_id = WindowId::Invalid;
     EventPayload m_payload {};
 };
 

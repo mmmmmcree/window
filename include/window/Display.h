@@ -54,7 +54,7 @@ public:
     }
     explicit operator bool() const noexcept { return static_cast<bool>(m_impl_sh); }
 public:
-    LCF_WINDOW_API BackendKind getBackendKind() const noexcept;
+    LCF_WINDOW_API EBackendKind getBackendKind() const noexcept;
     LCF_WINDOW_API bool isOwnerThread() const noexcept;
     LCF_WINDOW_API std::size_t getActiveWindowCount() const noexcept;
     LCF_WINDOW_API std::size_t getMaxWindowCount() const noexcept;

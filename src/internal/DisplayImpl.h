@@ -32,11 +32,11 @@
 
 namespace lcf::win::details {
 
-enum class DisplayStateFlags : std::uint8_t
+enum class EDisplayStateFlags : std::uint8_t
 {
-    eNone = 0x0u,
-    eShutdown = 0x1u << 0,
-    eWakePending = 0x1u << 1,
+    None = 0x0u,
+    Shutdown = 0x1u << 0,
+    WakePending = 0x1u << 1,
 };
 
 } // namespace lcf::win::details
@@ -44,7 +44,7 @@ enum class DisplayStateFlags : std::uint8_t
 namespace lcf::win::utils {
 
 template <>
-inline constexpr bool is_enum_flags_v<win::details::DisplayStateFlags> = true;
+inline constexpr bool is_enum_flags_v<win::details::EDisplayStateFlags> = true;
 
 } // namespace lcf::win::utils
 
@@ -55,7 +55,7 @@ using live_resize_callback_t = void (*)(void *, WindowId, const ResizeEvent &) n
 struct CreatedWindow
 {
     WindowSlotIndex m_slot_index {};
-    WindowId m_id = WindowId::eInvalid;
+    WindowId m_id = WindowId::Invalid;
     win::platform::WindowHandle m_native_handle {};
 };
 
@@ -76,7 +76,7 @@ struct WindowSlot
     WindowSlot(const WindowSlot &) = delete;
     WindowSlot & operator=(const WindowSlot &) = delete;
 
-    std::atomic<WindowId> m_active_id {WindowId::eInvalid};
+    std::atomic<WindowId> m_active_id {WindowId::Invalid};
     AtomicWindowState m_state {};
     platform::PlatformWindowStorage m_platform_window_storage {};
 };
@@ -126,14 +126,14 @@ struct DisplayImpl
 
     DisplayHost host() noexcept { return DisplayHost {*this}; }
     bool isOwnerThread() const noexcept { return std::this_thread::get_id() == m_owner_thread_id; }
-    bool hasStateFlag(DisplayStateFlags flag) const noexcept
-    { return utils::has_flags(static_cast<DisplayStateFlags>(m_state_flags.load(std::memory_order_acquire)), flag); }
-    bool setStateFlag(DisplayStateFlags flag) noexcept
+    bool hasStateFlag(EDisplayStateFlags flag) const noexcept
+    { return utils::has_flags(static_cast<EDisplayStateFlags>(m_state_flags.load(std::memory_order_acquire)), flag); }
+    bool setStateFlag(EDisplayStateFlags flag) noexcept
     {
         const auto bit = std::to_underlying(flag);
         return (m_state_flags.fetch_or(bit, std::memory_order_acq_rel) & bit) != 0u;
     }
-    bool clearStateFlag(DisplayStateFlags flag) noexcept
+    bool clearStateFlag(EDisplayStateFlags flag) noexcept
     {
         const auto bit = std::to_underlying(flag);
         return (m_state_flags.fetch_and(std::to_underlying(utils::bit_not(flag)), std::memory_order_acq_rel) & bit) != 0u;
@@ -170,9 +170,9 @@ struct DisplayImpl
 
     std::uint32_t getSlotCount() const noexcept { return static_cast<std::uint32_t>(m_slots.size()); }
     std::size_t getMaxWindowCount() const noexcept { return m_slots.size(); }
-    void clearWakePending() noexcept { this->clearStateFlag(DisplayStateFlags::eWakePending); }
-    bool takeWakePending() noexcept { return this->clearStateFlag(DisplayStateFlags::eWakePending); }
-    bool hasWakePending() const noexcept { return this->hasStateFlag(DisplayStateFlags::eWakePending); }
+    void clearWakePending() noexcept { this->clearStateFlag(EDisplayStateFlags::WakePending); }
+    bool takeWakePending() noexcept { return this->clearStateFlag(EDisplayStateFlags::WakePending); }
+    bool hasWakePending() const noexcept { return this->hasStateFlag(EDisplayStateFlags::WakePending); }
 
     template <typename Self>
     auto * findLiveSlot(this Self && self, WindowSlotIndex slot_index, WindowId id) noexcept
@@ -207,13 +207,13 @@ constexpr errc DisplayImpl::validate_display_options(const DisplayOptions & opti
     return errc::ok;
 }
 
-constexpr bool is_valid_window_mode(WindowMode mode) noexcept
+constexpr bool is_valid_window_mode(EWindowMode mode) noexcept
 {
     switch (mode) {
-        case WindowMode::eWindowed:
-        case WindowMode::eMinimized:
-        case WindowMode::eMaximized:
-        case WindowMode::eFullscreen:
+        case EWindowMode::Windowed:
+        case EWindowMode::Minimized:
+        case EWindowMode::Maximized:
+        case EWindowMode::Fullscreen:
             return true;
     }
     return false;

@@ -52,9 +52,9 @@ std::error_code Display::shutdown() noexcept
     return {};
 }
 
-BackendKind Display::getBackendKind() const noexcept
+EBackendKind Display::getBackendKind() const noexcept
 {
-    return query_impl(m_impl_sh.borrow(), BackendKind::eUnknown, [](const auto & impl) noexcept {
+    return query_impl(m_impl_sh.borrow(), EBackendKind::Unknown, [](const auto & impl) noexcept {
         return details::platform::backend_kind(impl.m_platform_display_storage);
     });
 }
@@ -157,8 +157,8 @@ bool Display::canWait() const noexcept
 
 void Display::wake() noexcept
 {
-    if (not m_impl_sh or m_impl_sh->hasStateFlag(details::DisplayStateFlags::eShutdown)) { return; }
-    if (not m_impl_sh->setStateFlag(details::DisplayStateFlags::eWakePending)) {
+    if (not m_impl_sh or m_impl_sh->hasStateFlag(details::EDisplayStateFlags::Shutdown)) { return; }
+    if (not m_impl_sh->setStateFlag(details::EDisplayStateFlags::WakePending)) {
         details::platform::wake(m_impl_sh->m_platform_display_storage);
     }
 }

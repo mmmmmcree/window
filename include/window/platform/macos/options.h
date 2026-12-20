@@ -11,11 +11,11 @@ class DisplayOptions
 {
     using Self = DisplayOptions;
 public:
-    enum class ActivationPolicy : std::uint8_t
+    enum class EActivationPolicy : std::uint8_t
     {
-        eRegular = 0,
-        eAccessory,
-        eRespectExisting,
+        Regular = 0,
+        Accessory,
+        RespectExisting,
     };
 public:
     constexpr ~DisplayOptions() noexcept = default;
@@ -25,21 +25,21 @@ public:
     constexpr DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
     constexpr DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
 public:
-    constexpr Self & setActivationPolicy(ActivationPolicy policy) noexcept { m_activation_policy = policy; return *this; }
+    constexpr Self & setActivationPolicy(EActivationPolicy policy) noexcept { m_activation_policy = policy; return *this; }
 public:
-    constexpr ActivationPolicy getActivationPolicy() const noexcept { return m_activation_policy; }
+    constexpr EActivationPolicy getActivationPolicy() const noexcept { return m_activation_policy; }
 private:
-    ActivationPolicy m_activation_policy = ActivationPolicy::eRegular;
+    EActivationPolicy m_activation_policy = EActivationPolicy::Regular;
 };
 
 class WindowOptions
 {
     using Self = WindowOptions;
 public:
-    enum class FullscreenStyle : std::uint8_t
+    enum class EFullscreenStyle : std::uint8_t
     {
-        eBorderless = 0,
-        eNativeSpaces,
+        Borderless = 0,
+        NativeSpaces,
     };
 public:
     constexpr ~WindowOptions() noexcept = default;
@@ -49,11 +49,11 @@ public:
     constexpr WindowOptions & operator=(const WindowOptions &) noexcept = default;
     constexpr WindowOptions & operator=(WindowOptions &&) noexcept = default;
 public:
-    constexpr Self & setFullscreenStyle(FullscreenStyle style) noexcept { m_fullscreen_style = style; return *this; }
+    constexpr Self & setFullscreenStyle(EFullscreenStyle style) noexcept { m_fullscreen_style = style; return *this; }
 public:
-    constexpr FullscreenStyle getFullscreenStyle() const noexcept { return m_fullscreen_style; }
+    constexpr EFullscreenStyle getFullscreenStyle() const noexcept { return m_fullscreen_style; }
 private:
-    FullscreenStyle m_fullscreen_style = FullscreenStyle::eBorderless;
+    EFullscreenStyle m_fullscreen_style = EFullscreenStyle::Borderless;
 };
 
 } // namespace lcf::win::platform

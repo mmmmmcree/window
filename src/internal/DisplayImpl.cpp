@@ -43,7 +43,7 @@ std::expected<utils::SharedHandle<DisplayImpl *>, std::error_code> DisplayImpl::
     catch (...) { return std::unexpected(make_error_code(errc::unexpected_exception)); }
 
     if (const auto ec = platform::display_init(impl_sh->m_platform_display_storage, impl_sh->host(), options.getPlatformOptions())) {
-        impl_sh->setStateFlag(DisplayStateFlags::eShutdown);
+        impl_sh->setStateFlag(EDisplayStateFlags::Shutdown);
         return std::unexpected(ec);
     }
     return impl_sh;
@@ -58,11 +58,11 @@ void DisplayImpl::destroyActiveSlot(WindowSlot & slot) noexcept
 
 std::error_code DisplayImpl::shutdownOnOwnerThread() noexcept
 {
-    if (this->hasStateFlag(DisplayStateFlags::eShutdown)) { return {}; }
+    if (this->hasStateFlag(EDisplayStateFlags::Shutdown)) { return {}; }
     if (not this->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
-    this->setStateFlag(DisplayStateFlags::eShutdown);
+    this->setStateFlag(EDisplayStateFlags::Shutdown);
     for (auto & slot : m_slots) {
-        if (is_valid(slot.m_active_id.exchange(WindowId::eInvalid, std::memory_order_acq_rel))) {
+        if (is_valid(slot.m_active_id.exchange(WindowId::Invalid, std::memory_order_acq_rel))) {
             this->destroyActiveSlot(slot);
         }
     }
@@ -100,7 +100,7 @@ std::expected<CreatedWindow, std::error_code> DisplayImpl::createWindow(const Wi
     if (const auto ec = platform::window_create(
             m_platform_display_storage, slot.m_platform_window_storage, this->host(),
             slot_index, id, options, native_handle, initial_state)) {
-        slot.m_active_id.store(WindowId::eInvalid, std::memory_order_release);
+        slot.m_active_id.store(WindowId::Invalid, std::memory_order_release);
         slot.m_state.reset();
         return std::unexpected(ec);
     }
@@ -111,11 +111,11 @@ std::expected<CreatedWindow, std::error_code> DisplayImpl::createWindow(const Wi
 
 std::error_code DisplayImpl::destroySlot(WindowSlotIndex slot_index, WindowId id) noexcept
 {
-    if (this->hasStateFlag(DisplayStateFlags::eShutdown)) { return {}; }
+    if (this->hasStateFlag(EDisplayStateFlags::Shutdown)) { return {}; }
     if (not this->isOwnerThread()) { return make_error_code(errc::wrong_thread); }
     auto & slot = this->slotAt(slot_index);
     WindowId expected = id;
-    if (not slot.m_active_id.compare_exchange_strong(expected, WindowId::eInvalid, std::memory_order_acq_rel)) { return {}; }
+    if (not slot.m_active_id.compare_exchange_strong(expected, WindowId::Invalid, std::memory_order_acq_rel)) { return {}; }
     this->destroyActiveSlot(slot);
     return {};
 }

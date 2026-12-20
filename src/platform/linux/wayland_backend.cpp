@@ -77,22 +77,22 @@ struct WaylandDisplayData
     std::array<WaylandOutputEntry, k_max_outputs> m_outputs {};
 
     WindowSlotIndex m_keyboard_slot_index {};
-    WindowId m_keyboard_window_id = WindowId::eInvalid;
+    WindowId m_keyboard_window_id = WindowId::Invalid;
     WindowSlotIndex m_pointer_slot_index {};
-    WindowId m_pointer_window_id = WindowId::eInvalid;
+    WindowId m_pointer_window_id = WindowId::Invalid;
     std::uint32_t m_pointer_enter_serial = 0u;
-    KeyModifierFlags m_modifiers = KeyModifierFlags::eNone;
+    EKeyModifierFlags m_modifiers = EKeyModifierFlags::None;
 
     bool m_has_scroll = false;
     float m_scroll_dx = 0.0f;
     float m_scroll_dy = 0.0f;
-    ScrollMode m_scroll_mode = ScrollMode::ePixels;
+    EScrollMode m_scroll_mode = EScrollMode::Pixels;
 
     std::int32_t m_repeat_rate = 25;
     std::int32_t m_repeat_delay_ms = 600;
     bool m_has_repeat = false;
     std::uint32_t m_repeat_scancode = 0u;
-    KeyCode m_repeat_key = KeyCode::eUnknown;
+    EKeyCode m_repeat_key = EKeyCode::Unknown;
     clock_t::time_point m_repeat_next_time {};
 };
 
@@ -112,13 +112,13 @@ struct WaylandWindowData
 
     DisplayHost m_host;
     WindowSlotIndex m_slot_index {};
-    WindowId m_id = WindowId::eInvalid;
+    WindowId m_id = WindowId::Invalid;
     WindowStateSnapshot m_state {};
     LogicalSize m_min_size {};
     LogicalSize m_max_size {};
     std::array<wl_output *, k_max_win_outputs> m_entered_outputs {};
 
-    MouseButtonFlags m_mouse_buttons = MouseButtonFlags::eNone;
+    EMouseButtonFlags m_mouse_buttons = EMouseButtonFlags::None;
     float m_last_mouse_x = 0.0f;
     float m_last_mouse_y = 0.0f;
     bool m_has_last_mouse = false;
@@ -226,7 +226,7 @@ void wl_surface_set_buffer_scale(const WaylandApi & api, wl_surface & surface, s
 void update_pointer_cursor(WaylandDisplayData & display, const WaylandWindowData & win) noexcept
 {
     if (not display.m_pointer or display.m_pointer_enter_serial == 0u) { return; }
-    const bool hide = win.m_state.m_cursor_mode == CursorMode::eHidden or win.m_state.m_cursor_mode == CursorMode::eLocked;
+    const bool hide = win.m_state.m_cursor_mode == ECursorMode::Hidden or win.m_state.m_cursor_mode == ECursorMode::Locked;
     if (hide) {
         (void)display.m_api_p->proxy_marshal_flags(as_proxy(display.m_pointer), 0u, nullptr, display.m_api_p->proxy_get_version(as_proxy(display.m_pointer)), 0u, display.m_pointer_enter_serial, nullptr, std::int32_t {0}, std::int32_t {0});
         return;
@@ -244,7 +244,7 @@ void update_pointer_cursor(WaylandDisplayData & display, const WaylandWindowData
 void on_rel_motion(void * data, zwp_relative_pointer_v1 *, std::uint32_t, std::uint32_t, wl_fixed_t, wl_fixed_t, wl_fixed_t dx_unaccel, wl_fixed_t dy_unaccel) noexcept
 {
     auto & win = *static_cast<WaylandWindowData *>(data);
-    if (win.m_state.m_cursor_mode != CursorMode::eLocked) { return; }
+    if (win.m_state.m_cursor_mode != ECursorMode::Locked) { return; }
     const float dx = wl_fixed_to_float(dx_unaccel);
     const float dy = wl_fixed_to_float(dy_unaccel);
     if (dx != 0.0f or dy != 0.0f) {
@@ -272,7 +272,7 @@ void sync_cursor_capture(WaylandDisplayData & display, WaylandWindowData & win) 
     if (display.m_pointer_window_id == win.m_id) { update_pointer_cursor(display, win); }
     const bool active = win.m_state.m_focused and display.m_pointer;
     if (not active) { return; }
-    if (win.m_state.m_cursor_mode == CursorMode::eLocked) {
+    if (win.m_state.m_cursor_mode == ECursorMode::Locked) {
         if (display.m_pointer_constraints) {
             win.m_locked_pointer = reinterpret_cast<zwp_locked_pointer_v1 *>(display.m_api_p->proxy_marshal_flags(
                 as_proxy(display.m_pointer_constraints), 1u, display.m_api_p->iface_locked_pointer,
@@ -286,7 +286,7 @@ void sync_cursor_capture(WaylandDisplayData & display, WaylandWindowData & win) 
                 display.m_api_p->proxy_get_version(as_proxy(display.m_relative_pointer_manager)), 0u, nullptr, display.m_pointer));
             if (win.m_relative_pointer) { add_listener(*display.m_api_p, win.m_relative_pointer, k_rel_ptr_listener, &win); }
         }
-    } else if (win.m_state.m_cursor_mode == CursorMode::eConfined and display.m_pointer_constraints) {
+    } else if (win.m_state.m_cursor_mode == ECursorMode::Confined and display.m_pointer_constraints) {
         win.m_confined_pointer = reinterpret_cast<zwp_confined_pointer_v1 *>(display.m_api_p->proxy_marshal_flags(
             as_proxy(display.m_pointer_constraints), 2u, display.m_api_p->iface_confined_pointer,
             display.m_api_p->proxy_get_version(as_proxy(display.m_pointer_constraints)), 0u,
@@ -354,7 +354,7 @@ void on_pointer_enter(void * data, wl_pointer *, std::uint32_t serial, wl_surfac
     auto & display = *static_cast<WaylandDisplayData *>(data);
     display.m_pointer_enter_serial = serial;
     auto * win = find_window_by_surface(display, surface);
-    if (not win) { display.m_pointer_window_id = WindowId::eInvalid; return; }
+    if (not win) { display.m_pointer_window_id = WindowId::Invalid; return; }
     display.m_pointer_slot_index = win->m_slot_index;
     display.m_pointer_window_id = win->m_id;
     win->m_last_mouse_x = wl_fixed_to_float(sx);
@@ -369,7 +369,7 @@ void on_pointer_leave(void * data, wl_pointer *, std::uint32_t, wl_surface * sur
     auto & display = *static_cast<WaylandDisplayData *>(data);
     if (auto * win = find_window_by_surface(display, surface)) {
         win->m_has_last_mouse = false;
-        if (display.m_pointer_window_id == win->m_id) { display.m_pointer_window_id = WindowId::eInvalid; }
+        if (display.m_pointer_window_id == win->m_id) { display.m_pointer_window_id = WindowId::Invalid; }
         emit_event(*win, CursorLeaveEvent {});
     }
 }
@@ -378,7 +378,7 @@ void on_pointer_motion(void * data, wl_pointer *, std::uint32_t, wl_fixed_t sx, 
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
     auto * win = find_window_by_slot(display, display.m_pointer_slot_index, display.m_pointer_window_id);
-    if (not win or (win->m_state.m_cursor_mode == CursorMode::eLocked and win->m_relative_pointer)) { return; }
+    if (not win or (win->m_state.m_cursor_mode == ECursorMode::Locked and win->m_relative_pointer)) { return; }
     const float x = wl_fixed_to_float(sx);
     const float y = wl_fixed_to_float(sy);
     float dx = 0.0f;
@@ -395,17 +395,17 @@ void on_pointer_button(void * data, wl_pointer *, std::uint32_t, std::uint32_t, 
     auto & display = *static_cast<WaylandDisplayData *>(data);
     auto * win = find_window_by_slot(display, display.m_pointer_slot_index, display.m_pointer_window_id);
     if (not win) { return; }
-    MouseButton btn = MouseButton::eLeft;
+    EMouseButton btn = EMouseButton::Left;
     switch (button) {
-        case BTN_LEFT: { btn = MouseButton::eLeft; } break;
-        case BTN_RIGHT: { btn = MouseButton::eRight; } break;
-        case BTN_MIDDLE: { btn = MouseButton::eMiddle; } break;
-        case BTN_SIDE: { btn = MouseButton::eX1; } break;
-        case BTN_EXTRA: { btn = MouseButton::eX2; } break;
+        case BTN_LEFT: { btn = EMouseButton::Left; } break;
+        case BTN_RIGHT: { btn = EMouseButton::Right; } break;
+        case BTN_MIDDLE: { btn = EMouseButton::Middle; } break;
+        case BTN_SIDE: { btn = EMouseButton::X1; } break;
+        case BTN_EXTRA: { btn = EMouseButton::X2; } break;
         default: { return; }
     }
     const bool pressed = (state != 0u);
-    const MouseButtonFlags bit = to_mouse_button_flag(btn);
+    const EMouseButtonFlags bit = to_mouse_button_flag(btn);
     if (pressed) { win->m_mouse_buttons |= bit; }
     else { win->m_mouse_buttons &= ~bit; }
     if (pressed) {
@@ -435,14 +435,14 @@ void on_pointer_frame(void * data, wl_pointer *) noexcept
     display.m_has_scroll = false;
     display.m_scroll_dx = 0.0f;
     display.m_scroll_dy = 0.0f;
-    display.m_scroll_mode = ScrollMode::ePixels;
+    display.m_scroll_mode = EScrollMode::Pixels;
 }
 
 void on_pointer_axis_source(void * data, wl_pointer *, std::uint32_t source) noexcept
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
-    if (source == k_wl_pointer_axis_source_wheel) { display.m_scroll_mode = ScrollMode::eLines; }
-    else { display.m_scroll_mode = ScrollMode::ePixels; }
+    if (source == k_wl_pointer_axis_source_wheel) { display.m_scroll_mode = EScrollMode::Lines; }
+    else { display.m_scroll_mode = EScrollMode::Pixels; }
 }
 
 void on_pointer_axis_stop(void *, wl_pointer *, std::uint32_t, std::uint32_t) noexcept {}
@@ -451,7 +451,7 @@ void on_pointer_axis_discrete(void * data, wl_pointer *, std::uint32_t axis, std
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
     display.m_has_scroll = true;
-    display.m_scroll_mode = ScrollMode::eLines;
+    display.m_scroll_mode = EScrollMode::Lines;
     if (axis == k_wl_pointer_axis_vertical) { display.m_scroll_dy = -static_cast<float>(discrete); }
     else if (axis == k_wl_pointer_axis_horizontal) { display.m_scroll_dx = static_cast<float>(discrete); }
 }
@@ -471,7 +471,7 @@ void on_keyboard_enter(void * data, wl_keyboard *, std::uint32_t, wl_surface * s
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
     auto * win = find_window_by_surface(display, surface);
-    if (not win) { display.m_keyboard_window_id = WindowId::eInvalid; return; }
+    if (not win) { display.m_keyboard_window_id = WindowId::Invalid; return; }
     display.m_keyboard_slot_index = win->m_slot_index;
     display.m_keyboard_window_id = win->m_id;
     if (not win->m_state.m_focused) {
@@ -486,10 +486,10 @@ void on_keyboard_leave(void * data, wl_keyboard *, std::uint32_t, wl_surface * s
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
     display.m_has_repeat = false;
-    display.m_modifiers = KeyModifierFlags::eNone;
+    display.m_modifiers = EKeyModifierFlags::None;
     if (auto * win = find_window_by_surface(display, surface)) {
-        if (display.m_keyboard_window_id == win->m_id) { display.m_keyboard_window_id = WindowId::eInvalid; }
-        win->m_mouse_buttons = MouseButtonFlags::eNone;
+        if (display.m_keyboard_window_id == win->m_id) { display.m_keyboard_window_id = WindowId::Invalid; }
+        win->m_mouse_buttons = EMouseButtonFlags::None;
         if (win->m_state.m_focused) {
             win->m_state.m_focused = false;
             publish_state(*win);
@@ -502,9 +502,9 @@ void on_keyboard_leave(void * data, wl_keyboard *, std::uint32_t, wl_surface * s
 void on_keyboard_key(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, std::uint32_t key, std::uint32_t state) noexcept
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
-    const KeyCode code = evdev_to_key_code(key);
+    const EKeyCode code = evdev_to_key_code(key);
     const bool pressed = (state != 0u);
-    if (const KeyModifierFlags mod = key_code_to_mod_flag(code); mod != KeyModifierFlags::eNone) {
+    if (const EKeyModifierFlags mod = key_code_to_mod_flag(code); mod != EKeyModifierFlags::None) {
         if (pressed) { display.m_modifiers |= mod; }
         else { display.m_modifiers &= ~mod; }
     }
@@ -513,7 +513,7 @@ void on_keyboard_key(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, s
     if (pressed) {
         emit_event(*win, KeyPressedEvent {.m_native_scancode = key, .m_key = code, .m_modifiers = display.m_modifiers});
         linux_detail::emit_ascii_text(win->m_host, win->m_id, code, display.m_modifiers);
-        if (display.m_repeat_rate > 0 and key_code_to_mod_flag(code) == KeyModifierFlags::eNone) {
+        if (display.m_repeat_rate > 0 and key_code_to_mod_flag(code) == EKeyModifierFlags::None) {
             display.m_has_repeat = true;
             display.m_repeat_scancode = key;
             display.m_repeat_key = code;
@@ -528,10 +528,10 @@ void on_keyboard_key(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, s
 void on_keyboard_modifiers(void * data, wl_keyboard *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t mods_locked, std::uint32_t) noexcept
 {
     auto & display = *static_cast<WaylandDisplayData *>(data);
-    if (mods_locked & (1u << 1)) { display.m_modifiers |= KeyModifierFlags::eCapsLock; }
-    else { display.m_modifiers &= ~KeyModifierFlags::eCapsLock; }
-    if (mods_locked & (1u << 4)) { display.m_modifiers |= KeyModifierFlags::eNumLock; }
-    else { display.m_modifiers &= ~KeyModifierFlags::eNumLock; }
+    if (mods_locked & (1u << 1)) { display.m_modifiers |= EKeyModifierFlags::CapsLock; }
+    else { display.m_modifiers &= ~EKeyModifierFlags::CapsLock; }
+    if (mods_locked & (1u << 4)) { display.m_modifiers |= EKeyModifierFlags::NumLock; }
+    else { display.m_modifiers &= ~EKeyModifierFlags::NumLock; }
 }
 
 void on_keyboard_repeat_info(void * data, wl_keyboard *, std::int32_t rate, std::int32_t delay) noexcept
@@ -703,13 +703,13 @@ void on_xdg_surface_configure(void * data, xdg_surface * xdg_surf, std::uint32_t
     const bool first_configure = not win.m_configured;
     win.m_configured = true;
 
-    const WindowMode prev_mode = win.m_state.m_window_mode;
-    WindowMode next_mode = prev_mode;
+    const EWindowMode prev_mode = win.m_state.m_window_mode;
+    EWindowMode next_mode = prev_mode;
     if (not win.m_mode_sync_callback) {
-        next_mode = WindowMode::eWindowed;
-        if (win.m_pending_fullscreen) { next_mode = WindowMode::eFullscreen; }
-        else if (win.m_pending_maximized) { next_mode = WindowMode::eMaximized; }
-        else if (prev_mode == WindowMode::eMinimized and not win.m_pending_activated) { next_mode = WindowMode::eMinimized; }
+        next_mode = EWindowMode::Windowed;
+        if (win.m_pending_fullscreen) { next_mode = EWindowMode::Fullscreen; }
+        else if (win.m_pending_maximized) { next_mode = EWindowMode::Maximized; }
+        else if (prev_mode == EWindowMode::Minimized and not win.m_pending_activated) { next_mode = EWindowMode::Minimized; }
         win.m_state.m_window_mode = next_mode;
     }
     LogicalSize next_logical = win.m_state.m_logical_size;
@@ -1023,11 +1023,11 @@ std::error_code window_create(
     win->m_id = id;
     win->m_min_size = options.getMinSize().value_or(LogicalSize {});
     win->m_max_size = options.getMaxSize().value_or(LogicalSize {});
-    win->m_resizable = utils::has_flags(options.getFlags(), WindowFlags::eResizable);
-    win->m_borderless = utils::has_flags(options.getFlags(), WindowFlags::eBorderless);
+    win->m_resizable = utils::has_flags(options.getFlags(), EWindowFlags::Resizable);
+    win->m_borderless = utils::has_flags(options.getFlags(), EWindowFlags::Borderless);
 
-    const bool hidden = utils::has_flags(options.getFlags(), WindowFlags::eHidden);
-    const WindowMode initial_mode = options.getMode();
+    const bool hidden = utils::has_flags(options.getFlags(), EWindowFlags::Hidden);
+    const EWindowMode initial_mode = options.getMode();
     win->m_state = WindowStateSnapshot {
         .m_pixel_size = pixel_size,
         .m_logical_size = logical_size,
@@ -1069,16 +1069,16 @@ std::error_code window_create(
 
     const auto toplevel_version = display.m_api_p->proxy_get_version(as_proxy(toplevel));
     switch (initial_mode) {
-        case WindowMode::eFullscreen: {
+        case EWindowMode::Fullscreen: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 11u, nullptr, toplevel_version, 0u, nullptr);
         } break;
-        case WindowMode::eMaximized: {
+        case EWindowMode::Maximized: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 9u, nullptr, toplevel_version, 0u);
         } break;
-        case WindowMode::eMinimized: {
+        case EWindowMode::Minimized: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 13u, nullptr, toplevel_version, 0u);
         } break;
-        case WindowMode::eWindowed: break;
+        case EWindowMode::Windowed: break;
     }
 
     wl_surface_set_buffer_scale(*display.m_api_p, *surface, static_cast<std::int32_t>(scale));
@@ -1094,8 +1094,8 @@ void window_destroy(LinuxDisplayStorage & display_storage, PlatformWindowStorage
 {
     auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    if (display.m_keyboard_window_id == win.m_id) { display.m_keyboard_window_id = WindowId::eInvalid; display.m_has_repeat = false; }
-    if (display.m_pointer_window_id == win.m_id) { display.m_pointer_window_id = WindowId::eInvalid; }
+    if (display.m_keyboard_window_id == win.m_id) { display.m_keyboard_window_id = WindowId::Invalid; display.m_has_repeat = false; }
+    if (display.m_pointer_window_id == win.m_id) { display.m_pointer_window_id = WindowId::Invalid; }
     destroy_pointer_constraints(display, win);
     if (win.m_mode_sync_callback) {
         display.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_callback));
@@ -1179,25 +1179,25 @@ std::error_code window_set_position(LinuxDisplayStorage &, PlatformWindowStorage
     return {};
 }
 
-std::error_code window_set_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
+std::error_code window_set_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, EWindowMode mode) noexcept
 {
     auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
     if (mode == win.m_state.m_window_mode) { return {}; }
     const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
     switch (mode) {
-        case WindowMode::eWindowed: {
+        case EWindowMode::Windowed: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
         } break;
-        case WindowMode::eMinimized: {
+        case EWindowMode::Minimized: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 13u, nullptr, version, 0u);
         } break;
-        case WindowMode::eMaximized: {
+        case EWindowMode::Maximized: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 9u, nullptr, version, 0u);
         } break;
-        case WindowMode::eFullscreen: {
+        case EWindowMode::Fullscreen: {
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
             (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 11u, nullptr, version, 0u, nullptr);
         } break;
@@ -1242,7 +1242,7 @@ std::error_code window_set_borderless(LinuxDisplayStorage & display_storage, Pla
     return {};
 }
 
-std::error_code window_set_cursor_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, CursorMode mode) noexcept
+std::error_code window_set_cursor_mode(LinuxDisplayStorage & display_storage, PlatformWindowStorage & win_storage, ECursorMode mode) noexcept
 {
     auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);

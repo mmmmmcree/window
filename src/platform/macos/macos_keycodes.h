@@ -8,58 +8,58 @@
 namespace lcf::win::details::platform::macos_detail {
 
 // macOS ANSI virtual keycodes (matching HIToolbox/Events.h kVK_* without linking Carbon).
-consteval std::array<KeyCode, 128> make_macos_key_table() noexcept
+consteval std::array<EKeyCode, 128> make_macos_key_table() noexcept
 {
-    std::array<KeyCode, 128> table {};
-    table[0x00] = KeyCode::eA; table[0x01] = KeyCode::eS; table[0x02] = KeyCode::eD;
-    table[0x03] = KeyCode::eF; table[0x04] = KeyCode::eH; table[0x05] = KeyCode::eG;
-    table[0x06] = KeyCode::eZ; table[0x07] = KeyCode::eX; table[0x08] = KeyCode::eC;
-    table[0x09] = KeyCode::eV; table[0x0B] = KeyCode::eB; table[0x0C] = KeyCode::eQ;
-    table[0x0D] = KeyCode::eW; table[0x0E] = KeyCode::eE; table[0x0F] = KeyCode::eR;
-    table[0x10] = KeyCode::eY; table[0x11] = KeyCode::eT;
-    table[0x12] = KeyCode::eDigit1; table[0x13] = KeyCode::eDigit2; table[0x14] = KeyCode::eDigit3;
-    table[0x15] = KeyCode::eDigit4; table[0x16] = KeyCode::eDigit6; table[0x17] = KeyCode::eDigit5;
-    table[0x18] = KeyCode::eEqual; table[0x19] = KeyCode::eDigit9; table[0x1A] = KeyCode::eDigit7;
-    table[0x1B] = KeyCode::eMinus; table[0x1C] = KeyCode::eDigit8; table[0x1D] = KeyCode::eDigit0;
-    table[0x1E] = KeyCode::eRightBracket; table[0x1F] = KeyCode::eO; table[0x20] = KeyCode::eU;
-    table[0x21] = KeyCode::eLeftBracket; table[0x22] = KeyCode::eI; table[0x23] = KeyCode::eP;
-    table[0x24] = KeyCode::eEnter; table[0x25] = KeyCode::eL; table[0x26] = KeyCode::eJ;
-    table[0x27] = KeyCode::eApostrophe; table[0x28] = KeyCode::eK; table[0x29] = KeyCode::eSemicolon;
-    table[0x2A] = KeyCode::eBackslash; table[0x2B] = KeyCode::eComma; table[0x2C] = KeyCode::eSlash;
-    table[0x2D] = KeyCode::eN; table[0x2E] = KeyCode::eM; table[0x2F] = KeyCode::ePeriod;
-    table[0x30] = KeyCode::eTab; table[0x31] = KeyCode::eSpace; table[0x32] = KeyCode::eGrave;
-    table[0x33] = KeyCode::eBackspace; table[0x35] = KeyCode::eEscape;
-    table[0x36] = KeyCode::eRightSuper; table[0x37] = KeyCode::eLeftSuper;
-    table[0x38] = KeyCode::eLeftShift; table[0x39] = KeyCode::eCapsLock;
-    table[0x3A] = KeyCode::eLeftAlt; table[0x3B] = KeyCode::eLeftControl;
-    table[0x3C] = KeyCode::eRightShift; table[0x3D] = KeyCode::eRightAlt;
-    table[0x3E] = KeyCode::eRightControl;
-    table[0x41] = KeyCode::eKpDecimal; table[0x43] = KeyCode::eKpMultiply;
-    table[0x45] = KeyCode::eKpAdd; table[0x47] = KeyCode::eNumLock;
-    table[0x4B] = KeyCode::eKpDivide; table[0x4C] = KeyCode::eKpEnter;
-    table[0x4E] = KeyCode::eKpSubtract; table[0x51] = KeyCode::eKpEqual;
-    table[0x52] = KeyCode::eKp0; table[0x53] = KeyCode::eKp1; table[0x54] = KeyCode::eKp2;
-    table[0x55] = KeyCode::eKp3; table[0x56] = KeyCode::eKp4; table[0x57] = KeyCode::eKp5;
-    table[0x58] = KeyCode::eKp6; table[0x59] = KeyCode::eKp7;
-    table[0x5B] = KeyCode::eKp8; table[0x5C] = KeyCode::eKp9;
-    table[0x60] = KeyCode::eF5; table[0x61] = KeyCode::eF6; table[0x62] = KeyCode::eF7;
-    table[0x63] = KeyCode::eF3; table[0x64] = KeyCode::eF8; table[0x65] = KeyCode::eF9;
-    table[0x67] = KeyCode::eF11; table[0x69] = KeyCode::eF13; table[0x6B] = KeyCode::eF14;
-    table[0x6D] = KeyCode::eF10; table[0x6F] = KeyCode::eF12; table[0x71] = KeyCode::eF15;
-    table[0x72] = KeyCode::eInsert; table[0x73] = KeyCode::eHome; table[0x74] = KeyCode::ePageUp;
-    table[0x75] = KeyCode::eDelete; table[0x76] = KeyCode::eF4; table[0x77] = KeyCode::eEnd;
-    table[0x78] = KeyCode::eF2; table[0x79] = KeyCode::ePageDown; table[0x7A] = KeyCode::eF1;
-    table[0x7B] = KeyCode::eLeft; table[0x7C] = KeyCode::eRight;
-    table[0x7D] = KeyCode::eDown; table[0x7E] = KeyCode::eUp;
+    std::array<EKeyCode, 128> table {};
+    table[0x00] = EKeyCode::A; table[0x01] = EKeyCode::S; table[0x02] = EKeyCode::D;
+    table[0x03] = EKeyCode::F; table[0x04] = EKeyCode::H; table[0x05] = EKeyCode::G;
+    table[0x06] = EKeyCode::Z; table[0x07] = EKeyCode::X; table[0x08] = EKeyCode::C;
+    table[0x09] = EKeyCode::V; table[0x0B] = EKeyCode::B; table[0x0C] = EKeyCode::Q;
+    table[0x0D] = EKeyCode::W; table[0x0E] = EKeyCode::E; table[0x0F] = EKeyCode::R;
+    table[0x10] = EKeyCode::Y; table[0x11] = EKeyCode::T;
+    table[0x12] = EKeyCode::Digit1; table[0x13] = EKeyCode::Digit2; table[0x14] = EKeyCode::Digit3;
+    table[0x15] = EKeyCode::Digit4; table[0x16] = EKeyCode::Digit6; table[0x17] = EKeyCode::Digit5;
+    table[0x18] = EKeyCode::Equal; table[0x19] = EKeyCode::Digit9; table[0x1A] = EKeyCode::Digit7;
+    table[0x1B] = EKeyCode::Minus; table[0x1C] = EKeyCode::Digit8; table[0x1D] = EKeyCode::Digit0;
+    table[0x1E] = EKeyCode::RightBracket; table[0x1F] = EKeyCode::O; table[0x20] = EKeyCode::U;
+    table[0x21] = EKeyCode::LeftBracket; table[0x22] = EKeyCode::I; table[0x23] = EKeyCode::P;
+    table[0x24] = EKeyCode::Enter; table[0x25] = EKeyCode::L; table[0x26] = EKeyCode::J;
+    table[0x27] = EKeyCode::Apostrophe; table[0x28] = EKeyCode::K; table[0x29] = EKeyCode::Semicolon;
+    table[0x2A] = EKeyCode::Backslash; table[0x2B] = EKeyCode::Comma; table[0x2C] = EKeyCode::Slash;
+    table[0x2D] = EKeyCode::N; table[0x2E] = EKeyCode::M; table[0x2F] = EKeyCode::Period;
+    table[0x30] = EKeyCode::Tab; table[0x31] = EKeyCode::Space; table[0x32] = EKeyCode::Grave;
+    table[0x33] = EKeyCode::Backspace; table[0x35] = EKeyCode::Escape;
+    table[0x36] = EKeyCode::RightSuper; table[0x37] = EKeyCode::LeftSuper;
+    table[0x38] = EKeyCode::LeftShift; table[0x39] = EKeyCode::CapsLock;
+    table[0x3A] = EKeyCode::LeftAlt; table[0x3B] = EKeyCode::LeftControl;
+    table[0x3C] = EKeyCode::RightShift; table[0x3D] = EKeyCode::RightAlt;
+    table[0x3E] = EKeyCode::RightControl;
+    table[0x41] = EKeyCode::KpDecimal; table[0x43] = EKeyCode::KpMultiply;
+    table[0x45] = EKeyCode::KpAdd; table[0x47] = EKeyCode::NumLock;
+    table[0x4B] = EKeyCode::KpDivide; table[0x4C] = EKeyCode::KpEnter;
+    table[0x4E] = EKeyCode::KpSubtract; table[0x51] = EKeyCode::KpEqual;
+    table[0x52] = EKeyCode::Kp0; table[0x53] = EKeyCode::Kp1; table[0x54] = EKeyCode::Kp2;
+    table[0x55] = EKeyCode::Kp3; table[0x56] = EKeyCode::Kp4; table[0x57] = EKeyCode::Kp5;
+    table[0x58] = EKeyCode::Kp6; table[0x59] = EKeyCode::Kp7;
+    table[0x5B] = EKeyCode::Kp8; table[0x5C] = EKeyCode::Kp9;
+    table[0x60] = EKeyCode::F5; table[0x61] = EKeyCode::F6; table[0x62] = EKeyCode::F7;
+    table[0x63] = EKeyCode::F3; table[0x64] = EKeyCode::F8; table[0x65] = EKeyCode::F9;
+    table[0x67] = EKeyCode::F11; table[0x69] = EKeyCode::F13; table[0x6B] = EKeyCode::F14;
+    table[0x6D] = EKeyCode::F10; table[0x6F] = EKeyCode::F12; table[0x71] = EKeyCode::F15;
+    table[0x72] = EKeyCode::Insert; table[0x73] = EKeyCode::Home; table[0x74] = EKeyCode::PageUp;
+    table[0x75] = EKeyCode::Delete; table[0x76] = EKeyCode::F4; table[0x77] = EKeyCode::End;
+    table[0x78] = EKeyCode::F2; table[0x79] = EKeyCode::PageDown; table[0x7A] = EKeyCode::F1;
+    table[0x7B] = EKeyCode::Left; table[0x7C] = EKeyCode::Right;
+    table[0x7D] = EKeyCode::Down; table[0x7E] = EKeyCode::Up;
     return table;
 }
 
 inline constexpr auto k_macos_key_table = make_macos_key_table();
 
-constexpr KeyCode macos_keycode_to_key_code(std::uint16_t keycode) noexcept
+constexpr EKeyCode macos_keycode_to_key_code(std::uint16_t keycode) noexcept
 {
     if (keycode < k_macos_key_table.size()) { return k_macos_key_table[keycode]; }
-    return KeyCode::eUnknown;
+    return EKeyCode::Unknown;
 }
 
 } // namespace lcf::win::details::platform::macos_detail

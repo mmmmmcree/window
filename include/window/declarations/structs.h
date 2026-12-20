@@ -107,13 +107,13 @@ struct WindowStateSnapshot
     constexpr Position getPosition() const noexcept { return m_position; }
     constexpr ContentScale getContentScale() const noexcept { return m_scale; }
     constexpr std::uint64_t getResizeEpoch() const noexcept { return m_resize_epoch; }
-    constexpr WindowMode getMode() const noexcept { return m_window_mode; }
-    constexpr CursorMode getCursorMode() const noexcept { return m_cursor_mode; }
+    constexpr EWindowMode getMode() const noexcept { return m_window_mode; }
+    constexpr ECursorMode getCursorMode() const noexcept { return m_cursor_mode; }
     constexpr bool isVisible() const noexcept { return m_visible; }
     constexpr bool isFocused() const noexcept { return m_focused; }
-    constexpr bool isMinimized() const noexcept { return m_window_mode == WindowMode::eMinimized; }
-    constexpr bool isMaximized() const noexcept { return m_window_mode == WindowMode::eMaximized; }
-    constexpr bool isFullscreen() const noexcept { return m_window_mode == WindowMode::eFullscreen; }
+    constexpr bool isMinimized() const noexcept { return m_window_mode == EWindowMode::Minimized; }
+    constexpr bool isMaximized() const noexcept { return m_window_mode == EWindowMode::Maximized; }
+    constexpr bool isFullscreen() const noexcept { return m_window_mode == EWindowMode::Fullscreen; }
     constexpr bool isCloseRequested() const noexcept { return m_close_requested; }
     constexpr bool operator==(const WindowStateSnapshot &) const noexcept = default;
 
@@ -122,8 +122,8 @@ struct WindowStateSnapshot
     Position m_position {};
     ContentScale m_scale {};
     std::uint64_t m_resize_epoch = 0;
-    WindowMode m_window_mode = WindowMode::eWindowed;
-    CursorMode m_cursor_mode = CursorMode::eNormal;
+    EWindowMode m_window_mode = EWindowMode::Windowed;
+    ECursorMode m_cursor_mode = ECursorMode::Normal;
     bool m_visible = false;
     bool m_focused = false;
     bool m_close_requested = false;

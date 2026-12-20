@@ -33,7 +33,7 @@ inline constexpr std::size_t k_linux_backend_storage_bytes = k_platform_display_
 
 struct alignas(std::max_align_t) LinuxDisplayStorage
 {
-    BackendKind m_backend_kind = BackendKind::eUnknown;
+    EBackendKind m_backend_kind = EBackendKind::Unknown;
     alignas(std::max_align_t) std::byte m_backend_storage[k_linux_backend_storage_bytes] {};
 };
 
@@ -140,50 +140,50 @@ inline LogicalSize resolve_initial_logical_size(const WindowOptions & options, c
     return options.getLogicalSize();
 }
 
-constexpr char key_code_to_ascii(KeyCode key, KeyModifierFlags modifiers) noexcept
+constexpr char key_code_to_ascii(EKeyCode key, EKeyModifierFlags modifiers) noexcept
 {
-    if (utils::has_any_flags(modifiers, KeyModifierFlags::eControl | KeyModifierFlags::eAlt | KeyModifierFlags::eSuper)) { return '\0'; }
-    const bool shift = utils::has_flags(modifiers, KeyModifierFlags::eShift);
-    const bool caps = utils::has_flags(modifiers, KeyModifierFlags::eCapsLock);
+    if (utils::has_any_flags(modifiers, EKeyModifierFlags::Control | EKeyModifierFlags::Alt | EKeyModifierFlags::Super)) { return '\0'; }
+    const bool shift = utils::has_flags(modifiers, EKeyModifierFlags::Shift);
+    const bool caps = utils::has_flags(modifiers, EKeyModifierFlags::CapsLock);
     const auto key_value = std::to_underlying(key);
-    if (key_value >= std::to_underlying(KeyCode::eA) and key_value <= std::to_underlying(KeyCode::eZ)) {
+    if (key_value >= std::to_underlying(EKeyCode::A) and key_value <= std::to_underlying(EKeyCode::Z)) {
         char base = 'a';
         if (shift != caps) { base = 'A'; }
-        return static_cast<char>(base + (key_value - std::to_underlying(KeyCode::eA)));
+        return static_cast<char>(base + (key_value - std::to_underlying(EKeyCode::A)));
     }
-    if (key_value >= std::to_underlying(KeyCode::eDigit0) and key_value <= std::to_underlying(KeyCode::eDigit9)) {
+    if (key_value >= std::to_underlying(EKeyCode::Digit0) and key_value <= std::to_underlying(EKeyCode::Digit9)) {
         constexpr std::array<char, 10> k_shifted {')', '!', '@', '#', '$', '%', '^', '&', '*', '('};
-        const auto digit_index = static_cast<std::size_t>(key_value - std::to_underlying(KeyCode::eDigit0));
+        const auto digit_index = static_cast<std::size_t>(key_value - std::to_underlying(EKeyCode::Digit0));
         if (shift) { return k_shifted[digit_index]; }
         return static_cast<char>('0' + digit_index);
     }
-    if (key_value >= std::to_underlying(KeyCode::eKp0) and key_value <= std::to_underlying(KeyCode::eKp9)) {
-        return static_cast<char>('0' + (key_value - std::to_underlying(KeyCode::eKp0)));
+    if (key_value >= std::to_underlying(EKeyCode::Kp0) and key_value <= std::to_underlying(EKeyCode::Kp9)) {
+        return static_cast<char>('0' + (key_value - std::to_underlying(EKeyCode::Kp0)));
     }
     switch (key) {
-        case KeyCode::eSpace: { return ' '; }
-        case KeyCode::eMinus: { if (shift) { return '_'; } return '-'; }
-        case KeyCode::eEqual: { if (shift) { return '+'; } return '='; }
-        case KeyCode::eLeftBracket: { if (shift) { return '{'; } return '['; }
-        case KeyCode::eRightBracket: { if (shift) { return '}'; } return ']'; }
-        case KeyCode::eBackslash: { if (shift) { return '|'; } return '\\'; }
-        case KeyCode::eSemicolon: { if (shift) { return ':'; } return ';'; }
-        case KeyCode::eApostrophe: { if (shift) { return '"'; } return '\''; }
-        case KeyCode::eGrave: { if (shift) { return '~'; } return '`'; }
-        case KeyCode::eComma: { if (shift) { return '<'; } return ','; }
-        case KeyCode::ePeriod: { if (shift) { return '>'; } return '.'; }
-        case KeyCode::eSlash: { if (shift) { return '?'; } return '/'; }
-        case KeyCode::eKpDecimal: { return '.'; }
-        case KeyCode::eKpDivide: { return '/'; }
-        case KeyCode::eKpMultiply: { return '*'; }
-        case KeyCode::eKpSubtract: { return '-'; }
-        case KeyCode::eKpAdd: { return '+'; }
-        case KeyCode::eKpEqual: { return '='; }
+        case EKeyCode::Space: { return ' '; }
+        case EKeyCode::Minus: { if (shift) { return '_'; } return '-'; }
+        case EKeyCode::Equal: { if (shift) { return '+'; } return '='; }
+        case EKeyCode::LeftBracket: { if (shift) { return '{'; } return '['; }
+        case EKeyCode::RightBracket: { if (shift) { return '}'; } return ']'; }
+        case EKeyCode::Backslash: { if (shift) { return '|'; } return '\\'; }
+        case EKeyCode::Semicolon: { if (shift) { return ':'; } return ';'; }
+        case EKeyCode::Apostrophe: { if (shift) { return '"'; } return '\''; }
+        case EKeyCode::Grave: { if (shift) { return '~'; } return '`'; }
+        case EKeyCode::Comma: { if (shift) { return '<'; } return ','; }
+        case EKeyCode::Period: { if (shift) { return '>'; } return '.'; }
+        case EKeyCode::Slash: { if (shift) { return '?'; } return '/'; }
+        case EKeyCode::KpDecimal: { return '.'; }
+        case EKeyCode::KpDivide: { return '/'; }
+        case EKeyCode::KpMultiply: { return '*'; }
+        case EKeyCode::KpSubtract: { return '-'; }
+        case EKeyCode::KpAdd: { return '+'; }
+        case EKeyCode::KpEqual: { return '='; }
         default: { return '\0'; }
     }
 }
 
-inline void emit_ascii_text(DisplayHost host, WindowId id, KeyCode key, KeyModifierFlags modifiers) noexcept
+inline void emit_ascii_text(DisplayHost host, WindowId id, EKeyCode key, EKeyModifierFlags modifiers) noexcept
 {
     const char ch = key_code_to_ascii(key, modifiers);
     if (ch == '\0') { return; }

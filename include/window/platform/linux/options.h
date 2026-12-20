@@ -13,12 +13,12 @@ class DisplayOptions
 {
     using Self = DisplayOptions;
 public:
-    enum class BackendPreference : std::uint8_t
+    enum class EBackendPreference : std::uint8_t
     {
-        eAuto = 0,
-        ePreferXcb,
-        eWaylandOnly,
-        eXcbOnly,
+        Auto = 0,
+        PreferXcb,
+        WaylandOnly,
+        XcbOnly,
     };
 public:
     constexpr ~DisplayOptions() noexcept = default;
@@ -28,11 +28,11 @@ public:
     constexpr DisplayOptions & operator=(const DisplayOptions &) noexcept = default;
     constexpr DisplayOptions & operator=(DisplayOptions &&) noexcept = default;
 public:
-    constexpr Self & setBackendPreference(BackendPreference preference) noexcept { m_backend_preference = preference; return *this; }
+    constexpr Self & setBackendPreference(EBackendPreference preference) noexcept { m_backend_preference = preference; return *this; }
 public:
-    constexpr BackendPreference getBackendPreference() const noexcept { return m_backend_preference; }
+    constexpr EBackendPreference getBackendPreference() const noexcept { return m_backend_preference; }
 private:
-    BackendPreference m_backend_preference = BackendPreference::eAuto;
+    EBackendPreference m_backend_preference = EBackendPreference::Auto;
 };
 
 class WindowOptions

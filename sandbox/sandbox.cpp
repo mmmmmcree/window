@@ -19,7 +19,7 @@ int main()
         win::WindowOptions {}
             .setTitle("lcf::win sandbox")
             .setLogicalSize({640u, 360u})
-            .addFlags(win::WindowFlags::eHidden));
+            .addFlags(win::EWindowFlags::Hidden));
     if (not window_exp) {
         std::cerr << std::format("Display::createWindow failed: {}\n", window_exp.error().message());
         return 1;

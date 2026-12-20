@@ -12,7 +12,7 @@ Standalone C++23 dependency-free cross-platform windowing library (namespace `lc
 * **Fixed `std::pmr::memory_resource` (zero steady-state heap allocations)**: `lcf::win::utils::storage_requirements_of<lcf::win::Display>(options)` computes the exact byte/alignment budget for `Display`, its fixed window slot pool, and its event ring buffer.
 * **Battle-tested v1 input & window features**:
   * Multi-window lifecycle, UTF-8 titles, borderless fullscreen with placement restoration, Per-Monitor V2 High-DPI awareness, `WM_DPICHANGED` handling, and flicker-free live resize.
-  * Physical scancode keyboard events (left/right modifier separation, AltGr fake-Ctrl filtering), mouse buttons/capture, fractional wheel/horizontal scroll, consecutive mouse-move/resize coalescing, and `CursorMode` (`eNormal`, `eHidden`, `eConfined`, `eLocked` via Win32 Raw Input `WM_INPUT`).
+  * Physical scancode keyboard events (left/right modifier separation, AltGr fake-Ctrl filtering), mouse buttons/capture, fractional wheel/horizontal scroll, consecutive mouse-move/resize coalescing, and `ECursorMode` (`Normal`, `Hidden`, `Confined`, `Locked` via Win32 Raw Input `WM_INPUT`).
 * **Dual Header + C++23 Module & Static/Shared builds**: Supports `BUILD_SHARED_LIBS=ON/OFF` and `-DLCF_WINDOW_USE_MODULES=ON`.
 
 ## Build & Verify

@@ -68,19 +68,19 @@ struct CocoaWindowData
 
     DisplayHost m_host;
     WindowSlotIndex m_slot_index {};
-    WindowId m_id = WindowId::eInvalid;
+    WindowId m_id = WindowId::Invalid;
     WindowStateSnapshot m_state {};
 
     NSRect m_saved_frame {};
     NSWindowStyleMask m_saved_style = 0;
-    win::platform::WindowOptions::FullscreenStyle m_fullscreen_style = win::platform::WindowOptions::FullscreenStyle::eBorderless;
+    win::platform::WindowOptions::EFullscreenStyle m_fullscreen_style = win::platform::WindowOptions::EFullscreenStyle::Borderless;
     bool m_has_saved_frame = false;
     bool m_fullscreen_active = false;
     bool m_resizable = true;
     bool m_borderless = false;
     bool m_high_dpi = true;
 
-    MouseButtonFlags m_mouse_buttons = MouseButtonFlags::eNone;
+    EMouseButtonFlags m_mouse_buttons = EMouseButtonFlags::None;
     float m_last_mouse_x = 0.0f;
     float m_last_mouse_y = 0.0f;
     bool m_has_last_mouse = false;
@@ -147,14 +147,14 @@ MonitorInfo screen_to_display_info(NSScreen * screen, std::uint32_t idx) noexcep
     };
 }
 
-KeyModifierFlags translate_cocoa_mods(NSEventModifierFlags flags) noexcept
+EKeyModifierFlags translate_cocoa_mods(NSEventModifierFlags flags) noexcept
 {
-    KeyModifierFlags mods = KeyModifierFlags::eNone;
-    if (flags & NSEventModifierFlagShift) { mods |= KeyModifierFlags::eShift; }
-    if (flags & NSEventModifierFlagControl) { mods |= KeyModifierFlags::eControl; }
-    if (flags & NSEventModifierFlagOption) { mods |= KeyModifierFlags::eAlt; }
-    if (flags & NSEventModifierFlagCommand) { mods |= KeyModifierFlags::eSuper; }
-    if (flags & NSEventModifierFlagCapsLock) { mods |= KeyModifierFlags::eCapsLock; }
+    EKeyModifierFlags mods = EKeyModifierFlags::None;
+    if (flags & NSEventModifierFlagShift) { mods |= EKeyModifierFlags::Shift; }
+    if (flags & NSEventModifierFlagControl) { mods |= EKeyModifierFlags::Control; }
+    if (flags & NSEventModifierFlagOption) { mods |= EKeyModifierFlags::Alt; }
+    if (flags & NSEventModifierFlagCommand) { mods |= EKeyModifierFlags::Super; }
+    if (flags & NSEventModifierFlagCapsLock) { mods |= EKeyModifierFlags::CapsLock; }
     return mods;
 }
 
@@ -195,9 +195,9 @@ void sync_cursor_capture(CocoaWindowData & win) noexcept
 {
     auto & display = win.m_display;
     const bool active = win.m_state.m_focused and win.m_state.m_visible and not win.m_state.isMinimized();
-    const CursorMode mode = win.m_state.m_cursor_mode;
-    const bool need_hide = active and (mode == CursorMode::eHidden or mode == CursorMode::eLocked);
-    const bool need_lock = active and (mode == CursorMode::eLocked);
+    const ECursorMode mode = win.m_state.m_cursor_mode;
+    const bool need_hide = active and (mode == ECursorMode::Hidden or mode == ECursorMode::Locked);
+    const bool need_lock = active and (mode == ECursorMode::Locked);
 
     if (need_hide or need_lock) {
         display.m_cursor_owner_p = &win;
@@ -254,7 +254,7 @@ void sync_presentation_options(CocoaWindowData & win) noexcept
 {
     auto & display = win.m_display;
     const bool want_hide = win.m_fullscreen_active and not win.m_state.isMinimized()
-        and win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eBorderless
+        and win.m_fullscreen_style == win::platform::WindowOptions::EFullscreenStyle::Borderless
         and win.m_state.m_visible
         and win.m_state.m_focused;
     if (want_hide) {
@@ -276,7 +276,7 @@ void enter_fullscreen(CocoaWindowData & win) noexcept
 {
     if (win.m_fullscreen_active) { return; }
     win.m_fullscreen_active = true;
-    if (win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
+    if (win.m_fullscreen_style == win::platform::WindowOptions::EFullscreenStyle::NativeSpaces) {
         [win.m_ns_window toggleFullScreen:nil];
         return;
     }
@@ -295,7 +295,7 @@ void exit_fullscreen(CocoaWindowData & win) noexcept
 {
     if (not win.m_fullscreen_active) { return; }
     win.m_fullscreen_active = false;
-    if (win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
+    if (win.m_fullscreen_style == win::platform::WindowOptions::EFullscreenStyle::NativeSpaces) {
         [win.m_ns_window toggleFullScreen:nil];
         return;
     }
@@ -364,15 +364,15 @@ void emit_utf8_text(CocoaWindowData & win, std::string_view utf8) noexcept
     flush_batch();
 }
 
-void handle_mouse_button_event(CocoaWindowData & win, NSEvent * event, MouseButton button, bool pressed) noexcept
+void handle_mouse_button_event(CocoaWindowData & win, NSEvent * event, EMouseButton button, bool pressed) noexcept
 {
-    const MouseButtonFlags bit = to_mouse_button_flag(button);
+    const EMouseButtonFlags bit = to_mouse_button_flag(button);
     if (pressed) { win.m_mouse_buttons |= bit; }
     else { win.m_mouse_buttons &= ~bit; }
     const NSPoint pt = [win.m_view convertPoint:event.locationInWindow fromView:nil];
     const float x = static_cast<float>(pt.x);
     const float y = static_cast<float>(win.m_view.bounds.size.height - pt.y);
-    const KeyModifierFlags mods = translate_cocoa_mods(event.modifierFlags);
+    const EKeyModifierFlags mods = translate_cocoa_mods(event.modifierFlags);
     if (pressed) {
         emit_event(win, MouseButtonPressedEvent {.m_x = x, .m_y = y, .m_modifiers = mods, .m_button = button, .m_buttons = win.m_mouse_buttons});
     } else {
@@ -382,7 +382,7 @@ void handle_mouse_button_event(CocoaWindowData & win, NSEvent * event, MouseButt
 
 void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
 {
-    if (win.m_state.m_cursor_mode == CursorMode::eLocked and win.m_state.m_focused) {
+    if (win.m_state.m_cursor_mode == ECursorMode::Locked and win.m_state.m_focused) {
         const float dx = static_cast<float>(event.deltaX);
         const float dy = static_cast<float>(event.deltaY);
         if (dx != 0.0f or dy != 0.0f) {
@@ -397,7 +397,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     float x = static_cast<float>(pt.x);
     float y = bounds_h - static_cast<float>(pt.y);
 
-    if (win.m_state.m_cursor_mode == CursorMode::eConfined and win.m_state.m_focused and bounds_w > 1.0f and bounds_h > 1.0f) {
+    if (win.m_state.m_cursor_mode == ECursorMode::Confined and win.m_state.m_focused and bounds_w > 1.0f and bounds_h > 1.0f) {
         const float cx = std::clamp(x, 0.0f, bounds_w - 1.0f);
         const float cy = std::clamp(y, 0.0f, bounds_h - 1.0f);
         if (cx != x or cy != y) {
@@ -454,11 +454,11 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     if (not win) { return; }
     const auto prev_pixel_size = win->m_state.m_pixel_size;
     lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
-    const lcf::win::WindowMode prev_mode = win->m_state.m_window_mode;
-    lcf::win::WindowMode next_mode = prev_mode;
+    const lcf::win::EWindowMode prev_mode = win->m_state.m_window_mode;
+    lcf::win::EWindowMode next_mode = prev_mode;
     if (not win->m_fullscreen_active and not win->m_state.isMinimized()) {
-        if ([win->m_ns_window isZoomed]) { next_mode = lcf::win::WindowMode::eMaximized; }
-        else { next_mode = lcf::win::WindowMode::eWindowed; }
+        if ([win->m_ns_window isZoomed]) { next_mode = lcf::win::EWindowMode::Maximized; }
+        else { next_mode = lcf::win::EWindowMode::Windowed; }
     }
     const bool mode_changed = (next_mode != prev_mode);
     const bool size_changed = (win->m_state.m_pixel_size != prev_pixel_size);
@@ -502,7 +502,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     if (not win->m_state.m_focused) {
         win->m_state.m_focused = true;
         lcf::win::details::platform::macos_detail::sync_presentation_options(*win);
-        if (win->m_fullscreen_active and win->m_fullscreen_style == lcf::win::platform::WindowOptions::FullscreenStyle::eBorderless) {
+        if (win->m_fullscreen_active and win->m_fullscreen_style == lcf::win::platform::WindowOptions::EFullscreenStyle::Borderless) {
             NSScreen * screen = win->m_ns_window.screen;
             if (not screen) { screen = [NSScreen mainScreen]; }
             if (screen and not NSEqualRects(win->m_ns_window.frame, screen.frame)) { [win->m_ns_window setFrame:screen.frame display:YES]; }
@@ -518,7 +518,7 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
-    win->m_mouse_buttons = lcf::win::MouseButtonFlags::eNone;
+    win->m_mouse_buttons = lcf::win::EMouseButtonFlags::None;
     if (win->m_state.m_focused) {
         win->m_state.m_focused = false;
         lcf::win::details::platform::macos_detail::sync_presentation_options(*win);
@@ -533,13 +533,13 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
-    const lcf::win::WindowMode prev_mode = win->m_state.m_window_mode;
-    win->m_state.m_window_mode = lcf::win::WindowMode::eMinimized;
+    const lcf::win::EWindowMode prev_mode = win->m_state.m_window_mode;
+    win->m_state.m_window_mode = lcf::win::EWindowMode::Minimized;
     lcf::win::details::platform::macos_detail::sync_presentation_options(*win);
     lcf::win::details::platform::macos_detail::publish_state(*win);
     lcf::win::details::platform::macos_detail::sync_cursor_capture(*win);
-    if (prev_mode != lcf::win::WindowMode::eMinimized) {
-        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::WindowModeChangedEvent {.m_mode = lcf::win::WindowMode::eMinimized});
+    if (prev_mode != lcf::win::EWindowMode::Minimized) {
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::WindowModeChangedEvent {.m_mode = lcf::win::EWindowMode::Minimized});
     }
 }
 
@@ -548,10 +548,10 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
-    const lcf::win::WindowMode prev_mode = win->m_state.m_window_mode;
-    lcf::win::WindowMode next_mode = lcf::win::WindowMode::eWindowed;
-    if (win->m_fullscreen_active) { next_mode = lcf::win::WindowMode::eFullscreen; }
-    else if ([win->m_ns_window isZoomed]) { next_mode = lcf::win::WindowMode::eMaximized; }
+    const lcf::win::EWindowMode prev_mode = win->m_state.m_window_mode;
+    lcf::win::EWindowMode next_mode = lcf::win::EWindowMode::Windowed;
+    if (win->m_fullscreen_active) { next_mode = lcf::win::EWindowMode::Fullscreen; }
+    else if ([win->m_ns_window isZoomed]) { next_mode = lcf::win::EWindowMode::Maximized; }
     win->m_state.m_window_mode = next_mode;
     lcf::win::details::platform::macos_detail::sync_presentation_options(*win);
     lcf::win::details::platform::macos_detail::publish_state(*win);
@@ -566,13 +566,13 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
-    const lcf::win::WindowMode prev_mode = win->m_state.m_window_mode;
+    const lcf::win::EWindowMode prev_mode = win->m_state.m_window_mode;
     win->m_fullscreen_active = true;
-    win->m_state.m_window_mode = lcf::win::WindowMode::eFullscreen;
+    win->m_state.m_window_mode = lcf::win::EWindowMode::Fullscreen;
     lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
     lcf::win::details::platform::macos_detail::publish_state(*win);
-    if (prev_mode != lcf::win::WindowMode::eFullscreen) {
-        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::WindowModeChangedEvent {.m_mode = lcf::win::WindowMode::eFullscreen});
+    if (prev_mode != lcf::win::EWindowMode::Fullscreen) {
+        lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::WindowModeChangedEvent {.m_mode = lcf::win::EWindowMode::Fullscreen});
     }
 }
 
@@ -581,10 +581,10 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     (void)notification;
     auto * win = self.windowData;
     if (not win) { return; }
-    const lcf::win::WindowMode prev_mode = win->m_state.m_window_mode;
+    const lcf::win::EWindowMode prev_mode = win->m_state.m_window_mode;
     win->m_fullscreen_active = false;
-    lcf::win::WindowMode next_mode = lcf::win::WindowMode::eWindowed;
-    if ([win->m_ns_window isZoomed]) { next_mode = lcf::win::WindowMode::eMaximized; }
+    lcf::win::EWindowMode next_mode = lcf::win::EWindowMode::Windowed;
+    if ([win->m_ns_window isZoomed]) { next_mode = lcf::win::EWindowMode::Maximized; }
     win->m_state.m_window_mode = next_mode;
     lcf::win::details::platform::macos_detail::sync_metal_layer_geometry(*win);
     lcf::win::details::platform::macos_detail::publish_state(*win);
@@ -739,18 +739,18 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
 - (void)rightMouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
 - (void)otherMouseDragged:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_move_event(*self.windowData, event); } }
 
-- (void)mouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eLeft, true); } }
-- (void)mouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eLeft, false); } }
-- (void)rightMouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eRight, true); } }
-- (void)rightMouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eRight, false); } }
+- (void)mouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::Left, true); } }
+- (void)mouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::Left, false); } }
+- (void)rightMouseDown:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::Right, true); } }
+- (void)rightMouseUp:(NSEvent *)event { if (self.windowData) { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::Right, false); } }
 
 - (void)otherMouseDown:(NSEvent *)event
 {
     if (not self.windowData) { return; }
     switch (event.buttonNumber) {
-        case 2: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eMiddle, true); } break;
-        case 3: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX1, true); } break;
-        case 4: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX2, true); } break;
+        case 2: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::Middle, true); } break;
+        case 3: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::X1, true); } break;
+        case 4: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::X2, true); } break;
         default: break;
     }
 }
@@ -759,9 +759,9 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
 {
     if (not self.windowData) { return; }
     switch (event.buttonNumber) {
-        case 2: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eMiddle, false); } break;
-        case 3: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX1, false); } break;
-        case 4: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::MouseButton::eX2, false); } break;
+        case 2: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::Middle, false); } break;
+        case 3: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::X1, false); } break;
+        case 4: { lcf::win::details::platform::macos_detail::handle_mouse_button_event(*self.windowData, event, lcf::win::EMouseButton::X2, false); } break;
         default: break;
     }
 }
@@ -773,11 +773,11 @@ void handle_mouse_move_event(CocoaWindowData & win, NSEvent * event) noexcept
     const bool precise = event.hasPreciseScrollingDeltas;
     float dx = static_cast<float>(event.deltaX);
     float dy = static_cast<float>(event.deltaY);
-    lcf::win::ScrollMode scroll_mode = lcf::win::ScrollMode::eLines;
+    lcf::win::EScrollMode scroll_mode = lcf::win::EScrollMode::Lines;
     if (precise) {
         dx = static_cast<float>(event.scrollingDeltaX);
         dy = static_cast<float>(event.scrollingDeltaY);
-        scroll_mode = lcf::win::ScrollMode::ePixels;
+        scroll_mode = lcf::win::EScrollMode::Pixels;
     }
     if (dx != 0.0f or dy != 0.0f) {
         lcf::win::details::platform::macos_detail::emit_event(*win, lcf::win::MouseScrollEvent {
@@ -795,7 +795,7 @@ namespace lcf::win::details::platform {
 
 using namespace macos_detail;
 
-BackendKind backend_kind(const PlatformDisplayStorage &) noexcept { return BackendKind::eCocoa; }
+EBackendKind backend_kind(const PlatformDisplayStorage &) noexcept { return EBackendKind::Cocoa; }
 
 std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host, const win::platform::DisplayOptions & options) noexcept
 {
@@ -804,17 +804,17 @@ std::error_code display_init(PlatformDisplayStorage & storage, DisplayHost host,
         if (not [NSThread isMainThread]) { return make_error_code(errc::wrong_thread); }
         std::construct_at(reinterpret_cast<CocoaDisplayData *>(storage.m_bytes), host);
         [NSApplication sharedApplication];
-        using Policy = win::platform::DisplayOptions::ActivationPolicy;
+        using Policy = win::platform::DisplayOptions::EActivationPolicy;
         switch (options.getActivationPolicy()) {
-            case Policy::eRegular: {
+            case Policy::Regular: {
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
                 if (not [NSApp isRunning]) { [NSApp finishLaunching]; }
             } break;
-            case Policy::eAccessory: {
+            case Policy::Accessory: {
                 [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
                 if (not [NSApp isRunning]) { [NSApp finishLaunching]; }
             } break;
-            case Policy::eRespectExisting: break;
+            case Policy::RespectExisting: break;
         }
         return {};
     }
@@ -961,10 +961,10 @@ std::error_code window_create(
             };
         }
 
-        const bool borderless = utils::has_flags(options.getFlags(), WindowFlags::eBorderless);
-        const bool resizable = utils::has_flags(options.getFlags(), WindowFlags::eResizable);
-        const bool hidden = utils::has_flags(options.getFlags(), WindowFlags::eHidden);
-        const bool high_dpi = utils::has_flags(options.getFlags(), WindowFlags::eHighDpi);
+        const bool borderless = utils::has_flags(options.getFlags(), EWindowFlags::Borderless);
+        const bool resizable = utils::has_flags(options.getFlags(), EWindowFlags::Resizable);
+        const bool hidden = utils::has_flags(options.getFlags(), EWindowFlags::Hidden);
+        const bool high_dpi = utils::has_flags(options.getFlags(), EWindowFlags::HighDpi);
 
         const NSWindowStyleMask style = compute_window_style(borderless, resizable);
         NSRect content_rect = NSMakeRect(0, 0, logical_size.m_width, logical_size.m_height);
@@ -982,7 +982,7 @@ std::error_code window_create(
         win->m_borderless = borderless;
         win->m_high_dpi = high_dpi;
         win->m_fullscreen_style = options.getPlatformOptions().getFullscreenStyle();
-        if (win->m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
+        if (win->m_fullscreen_style == win::platform::WindowOptions::EFullscreenStyle::NativeSpaces) {
             [ns_win setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
         }
 
@@ -1016,21 +1016,21 @@ std::error_code window_create(
         if (not title_sv.empty()) { title_str = [[NSString alloc] initWithBytes:title_sv.data() length:title_sv.size() encoding:NSUTF8StringEncoding]; }
         if (title_str) { [ns_win setTitle:title_str]; }
 
-        const WindowMode initial_mode = options.getMode();
+        const EWindowMode initial_mode = options.getMode();
         win->m_state.m_resize_epoch = 1u;
         win->m_state.m_window_mode = initial_mode;
         win->m_state.m_cursor_mode = options.getCursorMode();
         win->m_state.m_visible = not hidden;
         sync_metal_layer_geometry(*win);
 
-        if (initial_mode == WindowMode::eFullscreen) {
+        if (initial_mode == EWindowMode::Fullscreen) {
             enter_fullscreen(*win);
-        } else if (initial_mode == WindowMode::eMaximized) {
+        } else if (initial_mode == EWindowMode::Maximized) {
             [ns_win zoom:nil];
         }
 
         if (not hidden) {
-            if (initial_mode == WindowMode::eMinimized) {
+            if (initial_mode == EWindowMode::Minimized) {
                 [ns_win orderFront:nil];
                 [ns_win miniaturize:nil];
             } else {
@@ -1039,7 +1039,7 @@ std::error_code window_create(
                 [NSApp activateIgnoringOtherApps:YES];
                 win->m_state.m_focused = [ns_win isKeyWindow];
                 sync_presentation_options(*win);
-                if (win->m_fullscreen_active and win->m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eBorderless) {
+                if (win->m_fullscreen_active and win->m_fullscreen_style == win::platform::WindowOptions::EFullscreenStyle::Borderless) {
                     NSScreen * screen = ns_win.screen;
                     if (not screen) { screen = [NSScreen mainScreen]; }
                     if (screen) { [ns_win setFrame:screen.frame display:YES]; }
@@ -1065,7 +1065,7 @@ void window_destroy(PlatformDisplayStorage &, PlatformWindowStorage & win_storag
     @autoreleasepool {
         auto & win = as_win(win_storage);
         win.m_fullscreen_active = false;
-        win.m_state.m_window_mode = WindowMode::eWindowed;
+        win.m_state.m_window_mode = EWindowMode::Windowed;
         win.m_state.m_visible = false;
         win.m_state.m_focused = false;
         sync_cursor_capture(win);
@@ -1085,7 +1085,7 @@ std::error_code window_show(PlatformDisplayStorage &, PlatformWindowStorage & wi
 {
     @autoreleasepool {
         auto & win = as_win(win_storage);
-        if (win.m_state.m_window_mode == WindowMode::eMinimized) {
+        if (win.m_state.m_window_mode == EWindowMode::Minimized) {
             [win.m_ns_window orderFront:nil];
             [win.m_ns_window miniaturize:nil];
         } else {
@@ -1169,30 +1169,30 @@ std::error_code window_set_position(PlatformDisplayStorage &, PlatformWindowStor
     }
 }
 
-std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, WindowMode mode) noexcept
+std::error_code window_set_mode(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, EWindowMode mode) noexcept
 {
     @autoreleasepool {
         auto & win = as_win(win_storage);
-        const WindowMode prev_mode = win.m_state.m_window_mode;
+        const EWindowMode prev_mode = win.m_state.m_window_mode;
         if (mode == prev_mode) { return {}; }
         switch (mode) {
-            case WindowMode::eWindowed: {
-                if (prev_mode == WindowMode::eMinimized) { [win.m_ns_window deminiaturize:nil]; }
+            case EWindowMode::Windowed: {
+                if (prev_mode == EWindowMode::Minimized) { [win.m_ns_window deminiaturize:nil]; }
                 const bool was_fs = win.m_fullscreen_active;
                 if (was_fs) { exit_fullscreen(win); }
                 if (not was_fs and [win.m_ns_window isZoomed]) { [win.m_ns_window zoom:nil]; }
             } break;
-            case WindowMode::eMaximized: {
-                if (prev_mode == WindowMode::eMinimized) { [win.m_ns_window deminiaturize:nil]; }
+            case EWindowMode::Maximized: {
+                if (prev_mode == EWindowMode::Minimized) { [win.m_ns_window deminiaturize:nil]; }
                 if (win.m_fullscreen_active) { exit_fullscreen(win); }
                 if (not [win.m_ns_window isZoomed]) { [win.m_ns_window zoom:nil]; }
             } break;
-            case WindowMode::eFullscreen: {
-                if (prev_mode == WindowMode::eMinimized) { [win.m_ns_window deminiaturize:nil]; }
+            case EWindowMode::Fullscreen: {
+                if (prev_mode == EWindowMode::Minimized) { [win.m_ns_window deminiaturize:nil]; }
                 enter_fullscreen(win);
             } break;
-            case WindowMode::eMinimized: {
-                if (win.m_fullscreen_active and win.m_fullscreen_style == win::platform::WindowOptions::FullscreenStyle::eNativeSpaces) {
+            case EWindowMode::Minimized: {
+                if (win.m_fullscreen_active and win.m_fullscreen_style == win::platform::WindowOptions::EFullscreenStyle::NativeSpaces) {
                     exit_fullscreen(win);
                 }
                 if (win.m_state.m_visible) { [win.m_ns_window miniaturize:nil]; }
@@ -1233,7 +1233,7 @@ std::error_code window_set_borderless(PlatformDisplayStorage &, PlatformWindowSt
     }
 }
 
-std::error_code window_set_cursor_mode(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, CursorMode mode) noexcept
+std::error_code window_set_cursor_mode(PlatformDisplayStorage &, PlatformWindowStorage & win_storage, ECursorMode mode) noexcept
 {
     @autoreleasepool {
         auto & win = as_win(win_storage);
