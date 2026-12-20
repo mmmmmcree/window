@@ -272,6 +272,18 @@ void sync_presentation_options(CocoaWindowData & win) noexcept
     }
 }
 
+void apply_style_mask(CocoaWindowData & win, NSWindowStyleMask mask) noexcept
+{
+    NSString * saved_title = [win.m_ns_window.title copy];
+    const BOOL was_key = [win.m_ns_window isKeyWindow];
+    [win.m_ns_window setStyleMask:mask];
+    if (saved_title) { [win.m_ns_window setTitle:saved_title]; }
+    if (was_key or win.m_state.m_visible) {
+        [win.m_ns_window makeFirstResponder:win.m_view];
+        if (was_key) { [win.m_ns_window makeKeyAndOrderFront:nil]; }
+    }
+}
+
 void enter_fullscreen(CocoaWindowData & win) noexcept
 {
     if (win.m_fullscreen_active) { return; }
@@ -304,18 +316,6 @@ void exit_fullscreen(CocoaWindowData & win) noexcept
     if (win.m_has_saved_frame) { style = win.m_saved_style; }
     apply_style_mask(win, style);
     if (win.m_has_saved_frame) { [win.m_ns_window setFrame:win.m_saved_frame display:YES]; }
-}
-
-void apply_style_mask(CocoaWindowData & win, NSWindowStyleMask mask) noexcept
-{
-    NSString * saved_title = [win.m_ns_window.title copy];
-    const BOOL was_key = [win.m_ns_window isKeyWindow];
-    [win.m_ns_window setStyleMask:mask];
-    if (saved_title) { [win.m_ns_window setTitle:saved_title]; }
-    if (was_key or win.m_state.m_visible) {
-        [win.m_ns_window makeFirstResponder:win.m_view];
-        if (was_key) { [win.m_ns_window makeKeyAndOrderFront:nil]; }
-    }
 }
 
 void emit_utf8_text(CocoaWindowData & win, std::string_view utf8) noexcept
