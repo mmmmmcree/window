@@ -200,6 +200,35 @@ WaylandApi init_wayland_api() noexcept
         api.m_has_cursor = cur_ok;
     }
 
+    if (void * lib_decor = dlopen("libdecor-0.so.0", RTLD_LAZY | RTLD_LOCAL)) {
+        bool decor_ok = true;
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_new", api.libdecor_new);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_unref", api.libdecor_unref);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_get_fd", api.libdecor_get_fd);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_dispatch", api.libdecor_dispatch);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_decorate", api.libdecor_decorate);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_unref", api.libdecor_frame_unref);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_map", api.libdecor_frame_map);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_title", api.libdecor_frame_set_title);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_app_id", api.libdecor_frame_set_app_id);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_min_content_size", api.libdecor_frame_set_min_content_size);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_max_content_size", api.libdecor_frame_set_max_content_size);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_capabilities", api.libdecor_frame_set_capabilities);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_unset_capabilities", api.libdecor_frame_unset_capabilities);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_visibility", api.libdecor_frame_set_visibility);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_minimized", api.libdecor_frame_set_minimized);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_maximized", api.libdecor_frame_set_maximized);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_unset_maximized", api.libdecor_frame_unset_maximized);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_set_fullscreen", api.libdecor_frame_set_fullscreen);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_unset_fullscreen", api.libdecor_frame_unset_fullscreen);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_frame_commit", api.libdecor_frame_commit);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_state_new", api.libdecor_state_new);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_state_free", api.libdecor_state_free);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_configuration_get_content_size", api.libdecor_configuration_get_content_size);
+        decor_ok = decor_ok and load_sym(lib_decor, "libdecor_configuration_get_window_state", api.libdecor_configuration_get_window_state);
+        api.m_has_libdecor = decor_ok;
+    }
+
     return api;
 }
 

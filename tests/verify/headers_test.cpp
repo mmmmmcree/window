@@ -1768,8 +1768,20 @@ TEST(Linux, PlatformOptionsBackendPreferenceAndAppId)
         if (auto disp_exp = lwin::make_display(wl_opts)) {
             EXPECT_EQ(disp_exp->getBackendKind(), lwin::EBackendKind::Wayland);
             lwin::WindowOptions win_options;
-            win_options.setTitle("wl-app-id").setLogicalSize({200u, 150u}).addFlags(lwin::EWindowFlags::Hidden).getPlatformOptions().setAppId("lcf.win.verify");
-            EXPECT_TRUE(disp_exp->createWindow(win_options).has_value());
+            win_options.setTitle("wl-app-id").setLogicalSize({320u, 240u}).getPlatformOptions().setAppId("lcf.win.verify");
+            auto win_exp = disp_exp->createWindow(win_options);
+            ASSERT_TRUE(win_exp.has_value());
+            auto win = std::move(*win_exp);
+            EXPECT_FALSE(static_cast<bool>(win.setTitle("wl-decorated-标题")));
+            EXPECT_FALSE(static_cast<bool>(win.setBorderless(true)));
+            EXPECT_FALSE(static_cast<bool>(win.setBorderless(false)));
+            EXPECT_FALSE(static_cast<bool>(win.setResizable(false)));
+            EXPECT_FALSE(static_cast<bool>(win.setResizable(true)));
+            EXPECT_FALSE(static_cast<bool>(win.setMode(lwin::EWindowMode::Fullscreen)));
+            EXPECT_FALSE(static_cast<bool>(win.setMode(lwin::EWindowMode::Windowed)));
+            (void)disp_exp->dispatchOsEvents();
+            EXPECT_TRUE(static_cast<bool>(win));
+            EXPECT_FALSE(static_cast<bool>(win.destroy()));
         }
     }
 }

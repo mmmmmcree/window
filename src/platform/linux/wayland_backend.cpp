@@ -66,6 +66,7 @@ struct WaylandDisplayData
     zwp_relative_pointer_manager_v1 * m_relative_pointer_manager = nullptr;
     zwp_pointer_constraints_v1 * m_pointer_constraints = nullptr;
     zxdg_decoration_manager_v1 * m_decoration_manager = nullptr;
+    libdecor * m_libdecor = nullptr;
     wl_cursor_theme * m_cursor_theme = nullptr;
     wl_surface * m_cursor_surface = nullptr;
     wl_cursor * m_default_cursor = nullptr;
@@ -105,6 +106,7 @@ struct WaylandWindowData
     xdg_surface * m_xdg_surface = nullptr;
     xdg_toplevel * m_xdg_toplevel = nullptr;
     zxdg_toplevel_decoration_v1 * m_decoration = nullptr;
+    libdecor_frame * m_decor_frame = nullptr;
     zwp_locked_pointer_v1 * m_locked_pointer = nullptr;
     zwp_confined_pointer_v1 * m_confined_pointer = nullptr;
     zwp_relative_pointer_v1 * m_relative_pointer = nullptr;
@@ -116,6 +118,7 @@ struct WaylandWindowData
     WindowStateSnapshot m_state {};
     LogicalSize m_min_size {};
     LogicalSize m_max_size {};
+    LogicalSize m_floating_size {};
     std::array<wl_output *, k_max_win_outputs> m_entered_outputs {};
 
     EMouseButtonFlags m_mouse_buttons = EMouseButtonFlags::None;
@@ -125,6 +128,7 @@ struct WaylandWindowData
     bool m_resizable = true;
     bool m_borderless = false;
     bool m_configured = false;
+    bool m_was_floating = true;
 
     std::int32_t m_pending_width = 0;
     std::int32_t m_pending_height = 0;
@@ -712,10 +716,15 @@ void on_xdg_surface_configure(void * data, xdg_surface * xdg_surf, std::uint32_t
         else if (prev_mode == EWindowMode::Minimized and not win.m_pending_activated) { next_mode = EWindowMode::Minimized; }
         win.m_state.m_window_mode = next_mode;
     }
+    const bool is_floating = not win.m_pending_fullscreen and not win.m_pending_maximized;
     LogicalSize next_logical = win.m_state.m_logical_size;
     if (win.m_pending_width > 0 and win.m_pending_height > 0) {
         next_logical = {static_cast<std::uint32_t>(win.m_pending_width), static_cast<std::uint32_t>(win.m_pending_height)};
+    } else if (is_floating and not win.m_was_floating and not win.m_floating_size.isEmpty()) {
+        next_logical = win.m_floating_size;
     }
+    if (is_floating) { win.m_floating_size = next_logical; }
+    win.m_was_floating = is_floating;
     const PixelSize next_pixel {
         scale_logical_to_pixel(next_logical.m_width, win.m_state.m_scale.m_x),
         scale_logical_to_pixel(next_logical.m_height, win.m_state.m_scale.m_y),
@@ -744,6 +753,105 @@ const xdg_surface_listener k_xdg_surface_listener {on_xdg_surface_configure};
 void on_decoration_configure(void *, zxdg_toplevel_decoration_v1 *, std::uint32_t) noexcept {}
 const zxdg_toplevel_decoration_v1_listener k_decoration_listener {on_decoration_configure};
 
+void on_libdecor_error(libdecor *, int, const char *) noexcept {}
+
+libdecor_interface k_libdecor_interface {
+    on_libdecor_error,
+    nullptr, nullptr, nullptr, nullptr, nullptr,
+    nullptr, nullptr, nullptr, nullptr, nullptr,
+};
+
+void on_libdecor_frame_configure(libdecor_frame * frame, libdecor_configuration * configuration, void * user_data) noexcept
+{
+    auto & win = *static_cast<WaylandWindowData *>(user_data);
+    const auto & api = *win.m_display_p->m_api_p;
+
+    const bool first_configure = not win.m_configured;
+    win.m_configured = true;
+
+    std::uint32_t window_state = 0u;
+    (void)api.libdecor_configuration_get_window_state(configuration, &window_state);
+    const bool is_fullscreen = (window_state & k_libdecor_window_state_fullscreen) != 0u;
+    const bool is_maximized = (window_state & k_libdecor_window_state_maximized) != 0u;
+    const bool is_activated = (window_state & k_libdecor_window_state_active) != 0u;
+
+    const EWindowMode prev_mode = win.m_state.m_window_mode;
+    EWindowMode next_mode = prev_mode;
+    if (not win.m_mode_sync_callback) {
+        next_mode = EWindowMode::Windowed;
+        if (is_fullscreen) { next_mode = EWindowMode::Fullscreen; }
+        else if (is_maximized) { next_mode = EWindowMode::Maximized; }
+        else if (prev_mode == EWindowMode::Minimized and not is_activated) { next_mode = EWindowMode::Minimized; }
+        win.m_state.m_window_mode = next_mode;
+    }
+
+    const bool is_floating = not is_fullscreen and not is_maximized;
+    LogicalSize next_logical = win.m_state.m_logical_size;
+    int content_width = 0;
+    int content_height = 0;
+    if (api.libdecor_configuration_get_content_size(configuration, frame, &content_width, &content_height)
+        and content_width > 0 and content_height > 0) {
+        next_logical = {static_cast<std::uint32_t>(content_width), static_cast<std::uint32_t>(content_height)};
+    } else if (is_floating and not win.m_was_floating and not win.m_floating_size.isEmpty()) {
+        next_logical = win.m_floating_size;
+    }
+    if (is_floating) { win.m_floating_size = next_logical; }
+    win.m_was_floating = is_floating;
+
+    if (auto * state = api.libdecor_state_new(static_cast<int>(next_logical.m_width), static_cast<int>(next_logical.m_height))) {
+        api.libdecor_frame_commit(frame, state, configuration);
+        api.libdecor_state_free(state);
+    }
+
+    const PixelSize next_pixel {
+        scale_logical_to_pixel(next_logical.m_width, win.m_state.m_scale.m_x),
+        scale_logical_to_pixel(next_logical.m_height, win.m_state.m_scale.m_y),
+    };
+    const bool size_changed = (next_pixel != win.m_state.m_pixel_size) or (next_logical != win.m_state.m_logical_size);
+    if (size_changed) {
+        win.m_state.m_logical_size = next_logical;
+        win.m_state.m_pixel_size = next_pixel;
+        ++win.m_state.m_resize_epoch;
+    }
+    publish_state(win);
+
+    if (not first_configure) {
+        if (next_mode != prev_mode) { emit_event(win, WindowModeChangedEvent {.m_mode = next_mode}); }
+        if (size_changed) {
+            const ResizeEvent resize_event {.m_pixel_size = next_pixel, .m_logical_size = next_logical, .m_resize_epoch = win.m_state.m_resize_epoch};
+            emit_event(win, resize_event);
+            if (next_mode == prev_mode) { win.m_host.notifyLiveResize(win.m_id, resize_event); }
+        }
+    }
+}
+
+void on_libdecor_frame_close(libdecor_frame *, void * user_data) noexcept
+{
+    auto & win = *static_cast<WaylandWindowData *>(user_data);
+    win.m_state.m_close_requested = true;
+    publish_state(win);
+    emit_event(win, CloseRequestedEvent {});
+}
+
+void on_libdecor_frame_commit(libdecor_frame *, void * user_data) noexcept
+{
+    auto & win = *static_cast<WaylandWindowData *>(user_data);
+    if (win.m_surface and win.m_configured and win.m_state.m_visible) {
+        wl_surface_commit(*win.m_display_p->m_api_p, *win.m_surface);
+    }
+}
+
+void on_libdecor_frame_dismiss_popup(libdecor_frame *, const char *, void *) noexcept {}
+
+libdecor_frame_interface k_libdecor_frame_interface {
+    on_libdecor_frame_configure,
+    on_libdecor_frame_close,
+    on_libdecor_frame_commit,
+    on_libdecor_frame_dismiss_popup,
+    nullptr, nullptr, nullptr, nullptr, nullptr,
+    nullptr, nullptr, nullptr, nullptr, nullptr,
+};
+
 void on_mode_sync_done(void * data, wl_callback * callback_p, std::uint32_t) noexcept
 {
     auto & win = *static_cast<WaylandWindowData *>(data);
@@ -754,7 +862,7 @@ const wl_callback_listener k_mode_sync_listener {on_mode_sync_done};
 
 void apply_min_max_sizes(const WaylandDisplayData & display, const WaylandWindowData & win) noexcept
 {
-    const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
+    const auto & api = *display.m_api_p;
     std::int32_t min_w = static_cast<std::int32_t>(win.m_min_size.m_width);
     std::int32_t min_h = static_cast<std::int32_t>(win.m_min_size.m_height);
     std::int32_t max_w = static_cast<std::int32_t>(win.m_max_size.m_width);
@@ -763,8 +871,16 @@ void apply_min_max_sizes(const WaylandDisplayData & display, const WaylandWindow
         min_w = max_w = static_cast<std::int32_t>(win.m_state.m_logical_size.m_width);
         min_h = max_h = static_cast<std::int32_t>(win.m_state.m_logical_size.m_height);
     }
-    (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 8u, nullptr, version, 0u, min_w, min_h);
-    (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 7u, nullptr, version, 0u, max_w, max_h);
+    if (win.m_decor_frame) {
+        if (win.m_resizable) { api.libdecor_frame_set_capabilities(win.m_decor_frame, k_libdecor_action_resize); }
+        else { api.libdecor_frame_unset_capabilities(win.m_decor_frame, k_libdecor_action_resize); }
+        api.libdecor_frame_set_min_content_size(win.m_decor_frame, min_w, min_h);
+        api.libdecor_frame_set_max_content_size(win.m_decor_frame, max_w, max_h);
+        return;
+    }
+    const auto version = api.proxy_get_version(as_proxy(win.m_xdg_toplevel));
+    (void)api.proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 8u, nullptr, version, 0u, min_w, min_h);
+    (void)api.proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 7u, nullptr, version, 0u, max_w, max_h);
 }
 
 void flush_display(const WaylandDisplayData & display) noexcept
@@ -826,6 +942,14 @@ std::error_code display_init(LinuxDisplayStorage & storage, DisplayHost host) no
             as_proxy(d->m_compositor), 0u, api.iface_surface, d->m_compositor_version, 0u, nullptr));
     }
 
+    if (not d->m_decoration_manager and api.m_has_libdecor) {
+        d->m_libdecor = api.libdecor_new(d->m_wl_display, &k_libdecor_interface);
+        if (d->m_libdecor) {
+            (void)api.display_roundtrip(d->m_wl_display);
+            (void)api.libdecor_dispatch(d->m_libdecor, 0);
+        }
+    }
+
     flush_display(*d);
     return {};
 }
@@ -834,6 +958,7 @@ void display_shutdown(LinuxDisplayStorage & storage, DisplayHost) noexcept
 {
     auto & d = as_disp(storage);
     const auto & api = *d.m_api_p;
+    if (d.m_libdecor) { api.libdecor_unref(d.m_libdecor); d.m_libdecor = nullptr; }
     destroy_proxy_opcode0(api, d.m_cursor_surface);
     if (d.m_cursor_theme and api.m_has_cursor) { api.cursor_theme_destroy(d.m_cursor_theme); d.m_cursor_theme = nullptr; }
     destroy_versioned_proxy(api, d.m_pointer, 3u, 1u);
@@ -907,6 +1032,14 @@ std::expected<std::size_t, std::error_code> dispatch_os_events(LinuxDisplayStora
     flush_display(display);
     std::size_t total = 0u;
 
+    if (display.m_libdecor) {
+        const int ld_dispatched = display.m_api_p->libdecor_dispatch(display.m_libdecor, 0);
+        if (ld_dispatched < 0 and display.m_api_p->display_get_error(display.m_wl_display)) {
+            return std::unexpected(make_error_code(errc::platform_init_failed));
+        }
+        if (ld_dispatched > 0) { total += static_cast<std::size_t>(ld_dispatched); }
+    }
+
     int dispatched = display.m_api_p->display_dispatch_pending(display.m_wl_display);
     if (dispatched < 0) { return std::unexpected(make_error_code(errc::platform_init_failed)); }
     total += static_cast<std::size_t>(dispatched);
@@ -946,14 +1079,23 @@ std::error_code wait_until(LinuxDisplayStorage & storage, DisplayHost host, std:
     if (display.m_api_p->display_prepare_read(display.m_wl_display) != 0) { return {}; }
     flush_display(display);
 
-    std::array<pollfd, 2> fds {{
-        {.fd = display.m_api_p->display_get_fd(display.m_wl_display), .events = POLLIN, .revents = 0},
+    const int wl_fd = display.m_api_p->display_get_fd(display.m_wl_display);
+    std::array<pollfd, 3> fds {{
+        {.fd = wl_fd, .events = POLLIN, .revents = 0},
         {.fd = display.m_wake_event_fd.getFd(), .events = POLLIN, .revents = 0},
+        {.fd = -1, .events = POLLIN, .revents = 0},
     }};
+    nfds_t nfds = 2u;
+    if (display.m_libdecor) {
+        const int decor_fd = display.m_api_p->libdecor_get_fd(display.m_libdecor);
+        if (decor_fd >= 0 and decor_fd != wl_fd) {
+            fds[nfds++] = {.fd = decor_fd, .events = POLLIN, .revents = 0};
+        }
+    }
     int poll_result = 0;
     do {
         const int timeout_ms = compute_poll_timeout_ms(deadline);
-        poll_result = ::poll(fds.data(), fds.size(), timeout_ms);
+        poll_result = ::poll(fds.data(), nfds, timeout_ms);
     } while (poll_result < 0 and errno == EINTR);
     if (poll_result > 0 and (fds[0].revents & POLLIN)) {
         if (display.m_api_p->display_read_events(display.m_wl_display) < 0) { return make_error_code(errc::platform_init_failed); }
@@ -972,8 +1114,17 @@ bool has_pending_os_events(const LinuxDisplayStorage & storage) noexcept
 {
     const auto & display = as_disp(storage);
     if (display.m_has_repeat and clock_t::now() >= display.m_repeat_next_time) { return true; }
-    pollfd pfd {.fd = display.m_api_p->display_get_fd(display.m_wl_display), .events = POLLIN, .revents = 0};
-    return ::poll(&pfd, 1u, 0) > 0;
+    const int wl_fd = display.m_api_p->display_get_fd(display.m_wl_display);
+    pollfd pfd {.fd = wl_fd, .events = POLLIN, .revents = 0};
+    if (::poll(&pfd, 1u, 0) > 0) { return true; }
+    if (display.m_libdecor) {
+        const int decor_fd = display.m_api_p->libdecor_get_fd(display.m_libdecor);
+        if (decor_fd >= 0 and decor_fd != wl_fd) {
+            pollfd decor_pfd {.fd = decor_fd, .events = POLLIN, .revents = 0};
+            return ::poll(&decor_pfd, 1u, 0) > 0;
+        }
+    }
+    return false;
 }
 
 void wake(LinuxDisplayStorage & storage) noexcept
@@ -997,37 +1148,20 @@ std::error_code window_create(
         as_proxy(display.m_compositor), 0u, display.m_api_p->iface_surface, display.m_compositor_version, 0u, nullptr));
     if (not surface) { return make_error_code(errc::window_creation_failed); }
 
-    auto * xdg_surf = reinterpret_cast<xdg_surface *>(display.m_api_p->proxy_marshal_flags(
-        as_proxy(display.m_xdg_wm_base), 2u, display.m_api_p->iface_xdg_surface,
-        display.m_api_p->proxy_get_version(as_proxy(display.m_xdg_wm_base)), 0u, nullptr, surface));
-    if (not xdg_surf) {
-        destroy_proxy_opcode0(*display.m_api_p, surface);
-        return make_error_code(errc::window_creation_failed);
-    }
-
-    auto * toplevel = reinterpret_cast<xdg_toplevel *>(display.m_api_p->proxy_marshal_flags(
-        as_proxy(xdg_surf), 1u, display.m_api_p->iface_xdg_toplevel,
-        display.m_api_p->proxy_get_version(as_proxy(xdg_surf)), 0u, nullptr));
-    if (not toplevel) {
-        destroy_proxy_opcode0(*display.m_api_p, xdg_surf);
-        destroy_proxy_opcode0(*display.m_api_p, surface);
-        return make_error_code(errc::window_creation_failed);
-    }
-
     auto * win = std::construct_at(reinterpret_cast<WaylandWindowData *>(win_storage.m_bytes), host);
     win->m_display_p = &display;
     win->m_surface = surface;
-    win->m_xdg_surface = xdg_surf;
-    win->m_xdg_toplevel = toplevel;
     win->m_slot_index = slot_index;
     win->m_id = id;
     win->m_min_size = options.getMinSize().value_or(LogicalSize {});
     win->m_max_size = options.getMaxSize().value_or(LogicalSize {});
+    win->m_floating_size = logical_size;
     win->m_resizable = utils::has_flags(options.getFlags(), EWindowFlags::Resizable);
     win->m_borderless = utils::has_flags(options.getFlags(), EWindowFlags::Borderless);
 
     const bool hidden = utils::has_flags(options.getFlags(), EWindowFlags::Hidden);
     const EWindowMode initial_mode = options.getMode();
+    win->m_was_floating = (initial_mode == EWindowMode::Windowed);
     win->m_state = WindowStateSnapshot {
         .m_pixel_size = pixel_size,
         .m_logical_size = logical_size,
@@ -1042,48 +1176,94 @@ std::error_code window_create(
     };
 
     add_listener(*display.m_api_p, surface, k_surface_listener, win);
-    add_listener(*display.m_api_p, xdg_surf, k_xdg_surface_listener, win);
-    add_listener(*display.m_api_p, toplevel, k_xdg_toplevel_listener, win);
 
-    window_set_title(display_storage, win_storage, options.getTitle());
-    {
-        std::string_view app_id = options.getPlatformOptions().getAppId();
-        if (app_id.empty()) { app_id = config::k_default_app_id; }
-        const auto version = display.m_api_p->proxy_get_version(as_proxy(toplevel));
-        std::array<char, 256> app_buf {};
-        linux_detail::copy_utf8_truncated(app_id, app_buf);
-        (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, version, 0u, app_buf.data());
-    }
-    apply_min_max_sizes(display, *win);
+    std::string_view app_id = options.getPlatformOptions().getAppId();
+    if (app_id.empty()) { app_id = config::k_default_app_id; }
+    std::array<char, 256> app_buf {};
+    linux_detail::copy_utf8_truncated(app_id, app_buf);
 
-    if (display.m_decoration_manager) {
-        win->m_decoration = reinterpret_cast<zxdg_toplevel_decoration_v1 *>(display.m_api_p->proxy_marshal_flags(
-            as_proxy(display.m_decoration_manager), 1u, display.m_api_p->iface_toplevel_decoration, 1u, 0u, nullptr, toplevel));
-        if (win->m_decoration) {
-            add_listener(*display.m_api_p, win->m_decoration, k_decoration_listener, win);
-            std::uint32_t deco_mode = k_zxdg_decoration_mode_server_side;
-            if (win->m_borderless) { deco_mode = k_zxdg_decoration_mode_client_side; }
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win->m_decoration), 2u, nullptr, 1u, 0u, deco_mode);
+    if (display.m_libdecor) {
+        const auto & api = *display.m_api_p;
+        win->m_decor_frame = api.libdecor_decorate(display.m_libdecor, surface, &k_libdecor_frame_interface, win);
+        if (not win->m_decor_frame) {
+            destroy_proxy_opcode0(api, surface);
+            std::destroy_at(win);
+            return make_error_code(errc::window_creation_failed);
         }
-    }
+        window_set_title(display_storage, win_storage, options.getTitle());
+        api.libdecor_frame_set_app_id(win->m_decor_frame, app_buf.data());
+        apply_min_max_sizes(display, *win);
+        api.libdecor_frame_set_visibility(win->m_decor_frame, not win->m_borderless);
+        switch (initial_mode) {
+            case EWindowMode::Fullscreen: { api.libdecor_frame_set_fullscreen(win->m_decor_frame, nullptr); } break;
+            case EWindowMode::Maximized: { api.libdecor_frame_set_maximized(win->m_decor_frame); } break;
+            case EWindowMode::Minimized: { api.libdecor_frame_set_minimized(win->m_decor_frame); } break;
+            case EWindowMode::Windowed: break;
+        }
+        wl_surface_set_buffer_scale(api, *surface, static_cast<std::int32_t>(scale));
+        api.libdecor_frame_map(win->m_decor_frame);
+        for (int attempt = 0; attempt < 16 and not win->m_configured; ++attempt) {
+            if (api.display_roundtrip(display.m_wl_display) < 0) { break; }
+            (void)api.libdecor_dispatch(display.m_libdecor, 0);
+        }
+    } else {
+        auto * xdg_surf = reinterpret_cast<xdg_surface *>(display.m_api_p->proxy_marshal_flags(
+            as_proxy(display.m_xdg_wm_base), 2u, display.m_api_p->iface_xdg_surface,
+            display.m_api_p->proxy_get_version(as_proxy(display.m_xdg_wm_base)), 0u, nullptr, surface));
+        if (not xdg_surf) {
+            destroy_proxy_opcode0(*display.m_api_p, surface);
+            std::destroy_at(win);
+            return make_error_code(errc::window_creation_failed);
+        }
 
-    const auto toplevel_version = display.m_api_p->proxy_get_version(as_proxy(toplevel));
-    switch (initial_mode) {
-        case EWindowMode::Fullscreen: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 11u, nullptr, toplevel_version, 0u, nullptr);
-        } break;
-        case EWindowMode::Maximized: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 9u, nullptr, toplevel_version, 0u);
-        } break;
-        case EWindowMode::Minimized: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 13u, nullptr, toplevel_version, 0u);
-        } break;
-        case EWindowMode::Windowed: break;
-    }
+        auto * toplevel = reinterpret_cast<xdg_toplevel *>(display.m_api_p->proxy_marshal_flags(
+            as_proxy(xdg_surf), 1u, display.m_api_p->iface_xdg_toplevel,
+            display.m_api_p->proxy_get_version(as_proxy(xdg_surf)), 0u, nullptr));
+        if (not toplevel) {
+            destroy_proxy_opcode0(*display.m_api_p, xdg_surf);
+            destroy_proxy_opcode0(*display.m_api_p, surface);
+            std::destroy_at(win);
+            return make_error_code(errc::window_creation_failed);
+        }
 
-    wl_surface_set_buffer_scale(*display.m_api_p, *surface, static_cast<std::int32_t>(scale));
-    wl_surface_commit(*display.m_api_p, *surface);
-    (void)display.m_api_p->display_roundtrip(display.m_wl_display);
+        win->m_xdg_surface = xdg_surf;
+        win->m_xdg_toplevel = toplevel;
+        add_listener(*display.m_api_p, xdg_surf, k_xdg_surface_listener, win);
+        add_listener(*display.m_api_p, toplevel, k_xdg_toplevel_listener, win);
+
+        window_set_title(display_storage, win_storage, options.getTitle());
+        const auto toplevel_version = display.m_api_p->proxy_get_version(as_proxy(toplevel));
+        (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 3u, nullptr, toplevel_version, 0u, app_buf.data());
+        apply_min_max_sizes(display, *win);
+
+        if (display.m_decoration_manager) {
+            win->m_decoration = reinterpret_cast<zxdg_toplevel_decoration_v1 *>(display.m_api_p->proxy_marshal_flags(
+                as_proxy(display.m_decoration_manager), 1u, display.m_api_p->iface_toplevel_decoration, 1u, 0u, nullptr, toplevel));
+            if (win->m_decoration) {
+                add_listener(*display.m_api_p, win->m_decoration, k_decoration_listener, win);
+                std::uint32_t deco_mode = k_zxdg_decoration_mode_server_side;
+                if (win->m_borderless) { deco_mode = k_zxdg_decoration_mode_client_side; }
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win->m_decoration), 2u, nullptr, 1u, 0u, deco_mode);
+            }
+        }
+
+        switch (initial_mode) {
+            case EWindowMode::Fullscreen: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 11u, nullptr, toplevel_version, 0u, nullptr);
+            } break;
+            case EWindowMode::Maximized: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 9u, nullptr, toplevel_version, 0u);
+            } break;
+            case EWindowMode::Minimized: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(toplevel), 13u, nullptr, toplevel_version, 0u);
+            } break;
+            case EWindowMode::Windowed: break;
+        }
+
+        wl_surface_set_buffer_scale(*display.m_api_p, *surface, static_cast<std::int32_t>(scale));
+        wl_surface_commit(*display.m_api_p, *surface);
+        (void)display.m_api_p->display_roundtrip(display.m_wl_display);
+    }
 
     out_handle = win::platform::WaylandWindowHandle {.m_display = display.m_wl_display, .m_surface = surface};
     out_initial_state = win->m_state;
@@ -1100,6 +1280,10 @@ void window_destroy(LinuxDisplayStorage & display_storage, PlatformWindowStorage
     if (win.m_mode_sync_callback) {
         display.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_callback));
         win.m_mode_sync_callback = nullptr;
+    }
+    if (win.m_decor_frame) {
+        display.m_api_p->libdecor_frame_unref(win.m_decor_frame);
+        win.m_decor_frame = nullptr;
     }
     destroy_proxy_opcode0(*display.m_api_p, win.m_decoration);
     destroy_proxy_opcode0(*display.m_api_p, win.m_xdg_toplevel);
@@ -1143,10 +1327,14 @@ std::error_code window_set_title(LinuxDisplayStorage & display_storage, Platform
 {
     auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
-    const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
     std::array<char, 512> title_buffer {};
     linux_detail::copy_utf8_truncated(utf8_title, title_buffer);
-    (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, version, 0u, title_buffer.data());
+    if (win.m_decor_frame) {
+        display.m_api_p->libdecor_frame_set_title(win.m_decor_frame, title_buffer.data());
+    } else {
+        const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
+        (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 2u, nullptr, version, 0u, title_buffer.data());
+    }
     flush_display(display);
     return {};
 }
@@ -1159,12 +1347,23 @@ std::error_code window_set_logical_size(LinuxDisplayStorage & display_storage, P
     const bool changed = (size != win.m_state.m_logical_size) or (pixel_size != win.m_state.m_pixel_size);
     win.m_state.m_logical_size = size;
     win.m_state.m_pixel_size = pixel_size;
+    if (win.m_state.m_window_mode == EWindowMode::Windowed) { win.m_floating_size = size; }
     if (changed) { ++win.m_state.m_resize_epoch; }
     apply_min_max_sizes(display, win);
-    (void)display.m_api_p->proxy_marshal_flags(
-        as_proxy(win.m_xdg_surface), 3u, nullptr, display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_surface)), 0u,
-        std::int32_t {0}, std::int32_t {0}, static_cast<std::int32_t>(size.m_width), static_cast<std::int32_t>(size.m_height));
-    wl_surface_commit(*display.m_api_p, *win.m_surface);
+    if (win.m_decor_frame) {
+        if (win.m_configured) {
+            const auto & api = *display.m_api_p;
+            if (auto * state = api.libdecor_state_new(static_cast<int>(size.m_width), static_cast<int>(size.m_height))) {
+                api.libdecor_frame_commit(win.m_decor_frame, state, nullptr);
+                api.libdecor_state_free(state);
+            }
+        }
+    } else {
+        (void)display.m_api_p->proxy_marshal_flags(
+            as_proxy(win.m_xdg_surface), 3u, nullptr, display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_surface)), 0u,
+            std::int32_t {0}, std::int32_t {0}, static_cast<std::int32_t>(size.m_width), static_cast<std::int32_t>(size.m_height));
+        wl_surface_commit(*display.m_api_p, *win.m_surface);
+    }
     flush_display(display);
     publish_state(win);
     if (changed) {
@@ -1184,23 +1383,44 @@ std::error_code window_set_mode(LinuxDisplayStorage & display_storage, PlatformW
     auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
     if (mode == win.m_state.m_window_mode) { return {}; }
-    const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
-    switch (mode) {
-        case EWindowMode::Windowed: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
-        } break;
-        case EWindowMode::Minimized: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 13u, nullptr, version, 0u);
-        } break;
-        case EWindowMode::Maximized: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 9u, nullptr, version, 0u);
-        } break;
-        case EWindowMode::Fullscreen: {
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
-            (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 11u, nullptr, version, 0u, nullptr);
-        } break;
+    if (win.m_decor_frame) {
+        const auto & api = *display.m_api_p;
+        switch (mode) {
+            case EWindowMode::Windowed: {
+                api.libdecor_frame_unset_fullscreen(win.m_decor_frame);
+                api.libdecor_frame_unset_maximized(win.m_decor_frame);
+            } break;
+            case EWindowMode::Minimized: {
+                api.libdecor_frame_set_minimized(win.m_decor_frame);
+            } break;
+            case EWindowMode::Maximized: {
+                api.libdecor_frame_unset_fullscreen(win.m_decor_frame);
+                api.libdecor_frame_set_maximized(win.m_decor_frame);
+            } break;
+            case EWindowMode::Fullscreen: {
+                api.libdecor_frame_unset_maximized(win.m_decor_frame);
+                api.libdecor_frame_set_fullscreen(win.m_decor_frame, nullptr);
+            } break;
+        }
+    } else {
+        const auto version = display.m_api_p->proxy_get_version(as_proxy(win.m_xdg_toplevel));
+        switch (mode) {
+            case EWindowMode::Windowed: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
+            } break;
+            case EWindowMode::Minimized: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 13u, nullptr, version, 0u);
+            } break;
+            case EWindowMode::Maximized: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 12u, nullptr, version, 0u);
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 9u, nullptr, version, 0u);
+            } break;
+            case EWindowMode::Fullscreen: {
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 10u, nullptr, version, 0u);
+                (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_xdg_toplevel), 11u, nullptr, version, 0u, nullptr);
+            } break;
+        }
     }
     if (win.m_mode_sync_callback) {
         display.m_api_p->proxy_destroy(as_proxy(win.m_mode_sync_callback));
@@ -1222,7 +1442,9 @@ std::error_code window_set_resizable(LinuxDisplayStorage & display_storage, Plat
     auto & win = as_win(win_storage);
     win.m_resizable = resizable;
     apply_min_max_sizes(display, win);
-    wl_surface_commit(*display.m_api_p, *win.m_surface);
+    if (not win.m_decor_frame or (win.m_configured and win.m_state.m_visible)) {
+        wl_surface_commit(*display.m_api_p, *win.m_surface);
+    }
     flush_display(display);
     return {};
 }
@@ -1232,7 +1454,10 @@ std::error_code window_set_borderless(LinuxDisplayStorage & display_storage, Pla
     auto & display = as_disp(display_storage);
     auto & win = as_win(win_storage);
     win.m_borderless = borderless;
-    if (win.m_decoration) {
+    if (win.m_decor_frame) {
+        display.m_api_p->libdecor_frame_set_visibility(win.m_decor_frame, not borderless);
+        flush_display(display);
+    } else if (win.m_decoration) {
         std::uint32_t mode = k_zxdg_decoration_mode_server_side;
         if (borderless) { mode = k_zxdg_decoration_mode_client_side; }
         (void)display.m_api_p->proxy_marshal_flags(as_proxy(win.m_decoration), 2u, nullptr, 1u, 0u, mode);

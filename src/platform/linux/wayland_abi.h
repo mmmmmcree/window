@@ -31,6 +31,11 @@ struct zwp_confined_pointer_v1;
 struct zxdg_decoration_manager_v1;
 struct zxdg_toplevel_decoration_v1;
 
+struct libdecor;
+struct libdecor_frame;
+struct libdecor_state;
+struct libdecor_configuration;
+
 using wl_fixed_t = std::int32_t;
 
 constexpr float wl_fixed_to_float(wl_fixed_t f) noexcept { return static_cast<float>(f) / 256.0f; }
@@ -169,6 +174,39 @@ struct zxdg_toplevel_decoration_v1_listener
     void (*configure)(void * data, zxdg_toplevel_decoration_v1 * decoration, std::uint32_t mode);
 };
 
+struct libdecor_interface
+{
+    void (*error)(libdecor * context, int error, const char * message);
+    void (*reserved0)(void);
+    void (*reserved1)(void);
+    void (*reserved2)(void);
+    void (*reserved3)(void);
+    void (*reserved4)(void);
+    void (*reserved5)(void);
+    void (*reserved6)(void);
+    void (*reserved7)(void);
+    void (*reserved8)(void);
+    void (*reserved9)(void);
+};
+
+struct libdecor_frame_interface
+{
+    void (*configure)(libdecor_frame * frame, libdecor_configuration * configuration, void * user_data);
+    void (*close)(libdecor_frame * frame, void * user_data);
+    void (*commit)(libdecor_frame * frame, void * user_data);
+    void (*dismiss_popup)(libdecor_frame * frame, const char * seat_name, void * user_data);
+    void (*reserved0)(void);
+    void (*reserved1)(void);
+    void (*reserved2)(void);
+    void (*reserved3)(void);
+    void (*reserved4)(void);
+    void (*reserved5)(void);
+    void (*reserved6)(void);
+    void (*reserved7)(void);
+    void (*reserved8)(void);
+    void (*reserved9)(void);
+};
+
 inline constexpr std::uint32_t k_wl_marshal_flag_destroy = 1u << 0;
 inline constexpr std::uint32_t k_wl_seat_capability_pointer = 1u;
 inline constexpr std::uint32_t k_wl_seat_capability_keyboard = 2u;
@@ -184,10 +222,21 @@ inline constexpr std::uint32_t k_zwp_pointer_constraints_lifetime_persistent = 2
 inline constexpr std::uint32_t k_zxdg_decoration_mode_client_side = 1u;
 inline constexpr std::uint32_t k_zxdg_decoration_mode_server_side = 2u;
 
+inline constexpr std::uint32_t k_libdecor_window_state_active = 1u << 0;
+inline constexpr std::uint32_t k_libdecor_window_state_maximized = 1u << 1;
+inline constexpr std::uint32_t k_libdecor_window_state_fullscreen = 1u << 2;
+
+inline constexpr std::uint32_t k_libdecor_action_move = 1u << 0;
+inline constexpr std::uint32_t k_libdecor_action_resize = 1u << 1;
+inline constexpr std::uint32_t k_libdecor_action_minimize = 1u << 2;
+inline constexpr std::uint32_t k_libdecor_action_fullscreen = 1u << 3;
+inline constexpr std::uint32_t k_libdecor_action_close = 1u << 4;
+
 struct WaylandApi
 {
     bool m_loaded = false;
     bool m_has_cursor = false;
+    bool m_has_libdecor = false;
 
     wl_display * (*display_connect)(const char *) = nullptr;
     void (*display_disconnect)(wl_display *) = nullptr;
@@ -231,6 +280,32 @@ struct WaylandApi
     void (*cursor_theme_destroy)(wl_cursor_theme *) = nullptr;
     wl_cursor * (*cursor_theme_get_cursor)(wl_cursor_theme *, const char *) = nullptr;
     wl_buffer * (*cursor_image_get_buffer)(wl_cursor_image *) = nullptr;
+
+    // Optional libdecor-0
+    libdecor * (*libdecor_new)(wl_display *, libdecor_interface *) = nullptr;
+    void (*libdecor_unref)(libdecor *) = nullptr;
+    int (*libdecor_get_fd)(libdecor *) = nullptr;
+    int (*libdecor_dispatch)(libdecor *, int) = nullptr;
+    libdecor_frame * (*libdecor_decorate)(libdecor *, wl_surface *, libdecor_frame_interface *, void *) = nullptr;
+    void (*libdecor_frame_unref)(libdecor_frame *) = nullptr;
+    void (*libdecor_frame_map)(libdecor_frame *) = nullptr;
+    void (*libdecor_frame_set_title)(libdecor_frame *, const char *) = nullptr;
+    void (*libdecor_frame_set_app_id)(libdecor_frame *, const char *) = nullptr;
+    void (*libdecor_frame_set_min_content_size)(libdecor_frame *, int, int) = nullptr;
+    void (*libdecor_frame_set_max_content_size)(libdecor_frame *, int, int) = nullptr;
+    void (*libdecor_frame_set_capabilities)(libdecor_frame *, std::uint32_t) = nullptr;
+    void (*libdecor_frame_unset_capabilities)(libdecor_frame *, std::uint32_t) = nullptr;
+    void (*libdecor_frame_set_visibility)(libdecor_frame *, bool) = nullptr;
+    void (*libdecor_frame_set_minimized)(libdecor_frame *) = nullptr;
+    void (*libdecor_frame_set_maximized)(libdecor_frame *) = nullptr;
+    void (*libdecor_frame_unset_maximized)(libdecor_frame *) = nullptr;
+    void (*libdecor_frame_set_fullscreen)(libdecor_frame *, wl_output *) = nullptr;
+    void (*libdecor_frame_unset_fullscreen)(libdecor_frame *) = nullptr;
+    void (*libdecor_frame_commit)(libdecor_frame *, libdecor_state *, libdecor_configuration *) = nullptr;
+    libdecor_state * (*libdecor_state_new)(int, int) = nullptr;
+    void (*libdecor_state_free)(libdecor_state *) = nullptr;
+    bool (*libdecor_configuration_get_content_size)(const libdecor_configuration *, libdecor_frame *, int *, int *) = nullptr;
+    bool (*libdecor_configuration_get_window_state)(const libdecor_configuration *, std::uint32_t *) = nullptr;
 };
 
 const WaylandApi & load_wayland_api() noexcept;
